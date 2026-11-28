@@ -1073,9 +1073,9 @@ dependencies = [
 
 [[package]]
 name = "dotnetrawfilereader-sys"
-version = "0.8.1"
+version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "26dc88d85671e6d2270f96d93ab2f0fe588aca3025d11118618b2fd51cb0cb45"
+checksum = "8f64133933bff7cd1d55d01b4924a26897c3c424f153bfd97b7ff88063adfbca"
 dependencies = [
  "include_dir",
  "netcorehost",
@@ -3961,9 +3961,9 @@ dependencies = [
 
 [[package]]
 name = "thermorawfilereader"
-version = "0.8.1"
+version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "64b18fba815ca28f310c482aac6f44a443cbe9ec0e099917a58af55818dbfc75"
+checksum = "628518f743050385ce1c58d21dd66dadb4c2b16dba812a9f59b592c5ef6c9668"
 dependencies = [
  "bytemuck",
  "dotnetrawfilereader-sys",
