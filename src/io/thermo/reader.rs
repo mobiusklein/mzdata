@@ -1207,10 +1207,8 @@ use thermorawfilereader::{
             macro_rules! trailer {
                 ($kv:ident) => {
                     let name = format!("[Thermo Trailer Extra]{}", $kv.label);
-                    if !$kv.value.trim().is_empty() {
-                        let param = Param::new_key_value(name, $kv.value.trim().parse::<Value>().unwrap());
-                        spec.params_mut().push(param);
-                    }
+                    let param = Param::new_key_value(name, $kv.value.trim().parse::<Value>().unwrap());
+                    spec.params_mut().push(param);
                 };
             }
 
@@ -1219,6 +1217,11 @@ use thermorawfilereader::{
 
             let trailers = self.handle.get_raw_trailers_for(index)?;
             for kv in trailers.iter() {
+                let value_trimmed = kv.value.trim();
+                if value_trimmed.is_empty() {
+                    continue;
+                }
+                let value_parsed = value_trimmed.parse::<f64>();
                 match kv.label {
                     "Micro Scan Count" => {
                         trailer!(kv);
@@ -1229,13 +1232,13 @@ use thermorawfilereader::{
                     "Scan Event" => {
                         trailer!(kv);
                     }
-                    "Monoisotopic M/Z" if ms_level > 1 && kv.value.trim().parse::<f64>() != Ok(0.0) => {
+                    "Monoisotopic M/Z" if ms_level > 1 && value_parsed != Ok(0.0) => {
                         trailer!(kv);
                     }
-                    "HCD Energy eV" if ms_level > 1 && kv.value.trim().parse::<f64>() != Ok(0.0) => {
+                    "HCD Energy eV" if ms_level > 1 && value_parsed != Ok(0.0) => {
                         trailer!(kv);
                     }
-                    "HCD Energy" if ms_level > 1 && kv.value.trim().parse::<f64>() != Ok(0.0) => {
+                    "HCD Energy" if ms_level > 1 && value_parsed != Ok(0.0) => {
                         trailer!(kv);
                     }
                     _ => {}
