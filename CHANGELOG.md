@@ -5,6 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog],
 and this project adheres to [Semantic Versioning].
 
+## [0.69.0] - 2026-11-30
+
+### Added
+
+- Add `scan_settings_reference` to `InstrumentConfiguration`
+
+### Changed
+
+- Upgrade `thermorawfilereader` to v0.8.1
+
+### Fixed
+
+- Trim trailer values and compare zero sentinels numerically (#71)
+* fix(thermo): trim trailer values and compare zero sentinels numerically
+
+The trailer! macro and its guards compared raw strings, but RawFileReader returns values
+space-padded and in decimal form:
+- Monoisotopic M/Z of "0.0000" never equals "0", so a zero m/z was kept as a parameter
+  (all 34 MS2 in test/data/small.RAW; all 13,004 MS3 in MSV000096674 ec04479).
+- A blank HCD Energy is a run of spaces and passed is_empty().
+- "45.0" plus padding parsed as a string, not a float.
+Trim before the empty check and parse, and compare the guards numerically.
+
+* change: upgrade to `thermorawfilereader.rs` v0.8.2 for bug fixes
+
+* feature: refactor trailer value parsing to reduce repeated work
+
+---------
+
 ## [0.68.0] - 2026-10-25
 
 ### Added
@@ -1333,7 +1362,8 @@ using mz_read macro. This also prevents potential version mismatches.
 
 <!-- Versions -->
 
-[unreleased]: https://github.com/mobiusklein/mzdata/compare/v0.68.0...HEAD
+[unreleased]: https://github.com/mobiusklein/mzdata/compare/v0.69.0...HEAD
+[0.69.0]: https://github.com/mobiusklein/mzdata/compare/v0.68.0...v0.69.0
 [0.68.0]: https://github.com/mobiusklein/mzdata/compare/v0.67.4...v0.68.0
 [0.67.4]: https://github.com/mobiusklein/mzdata/compare/v0.67.3...v0.67.4
 [0.67.3]: https://github.com/mobiusklein/mzdata/compare/v0.67.2...v0.67.3
