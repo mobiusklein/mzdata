@@ -1,6 +1,5 @@
 use std::{collections::HashMap, io, marker::PhantomData, mem, path::PathBuf};
 
-use chrono::DateTime;
 use log::{debug, warn};
 
 use crate::{
@@ -101,7 +100,7 @@ pub(crate) mod sealed {
 
     use super::*;
     use mzdata_param::curie;
-use thermorawfilereader::{
+    use thermorawfilereader::{
         schema::{AcquisitionT, DissociationMethod, Polarity, PrecursorT, SpectrumMode},
         ExtendedSpectrumData, FileDescription as ThermoFileDescription, IonizationMode,
         MassAnalyzer, OwnedSpectrumData, RawFileReader,
@@ -574,9 +573,15 @@ use thermorawfilereader::{
                 id: path
                     .file_name()
                     .map(|s| s.to_string_lossy().split(".").next().unwrap().to_string()),
-                start_time: thermo_file_description
-                    .creation_date()
-                    .map(|s| DateTime::parse_from_rfc3339(s).unwrap()),
+                start_time: thermo_file_description.creation_date().and_then(|s| {
+                    s.parse()
+                        .inspect_err(|e| {
+                            log::error!(
+                                "Expected a dateTime value conforming to ISO 8601 standard: {e}"
+                            );
+                        })
+                        .ok()
+                }),
                 ..Default::default()
             };
             run
@@ -855,7 +860,8 @@ use thermorawfilereader::{
                             .name("supplemental collision energy")
                             .curie(curie!(MS:1002680))
                             .value(vact.collision_energy())
-                            .unit(Unit::Electronvolt).build(),
+                            .unit(Unit::Electronvolt)
+                            .build(),
                     );
                 } else {
                     activation.energy = vact.collision_energy() as f32;
@@ -940,12 +946,13 @@ use thermorawfilereader::{
             }
 
             let iso_window = &mut precursor.isolation_window;
-            let vwin = vprec.isolation_window();
-            iso_window.lower_bound = vwin.lower() as f32;
-            iso_window.target = vwin.target() as f32;
-            iso_window.upper_bound = vwin.upper() as f32;
-            *iso_window.unit_mut() = Unit::MZ;
-            iso_window.flags = IsolationWindowState::Complete;
+            if let Some(vwin) = vprec.isolation_window() {
+                iso_window.lower_bound = vwin.lower() as f32;
+                iso_window.target = vwin.target() as f32;
+                iso_window.upper_bound = vwin.upper() as f32;
+                *iso_window.unit_mut() = Unit::MZ;
+                iso_window.flags = IsolationWindowState::Complete;
+            }
 
             precursor.precursor_id = Some(make_native_id(vprec.parent_index()));
         }
@@ -1164,9 +1171,9 @@ use thermorawfilereader::{
                 _ => SignalContinuity::Unknown,
             };
 
-            if let Some(vprec) = view.precursor() {
+            for vprec in view.precursors().iter().flatten() {
                 let mut prec = Precursor::default();
-                self.populate_precursor(vprec, &mut prec);
+                self.populate_precursor(&vprec, &mut prec);
                 spec.description.precursor.push(prec);
             }
 
@@ -1207,7 +1214,8 @@ use thermorawfilereader::{
             macro_rules! trailer {
                 ($kv:ident) => {
                     let name = format!("[Thermo Trailer Extra]{}", $kv.label);
-                    let param = Param::new_key_value(name, $kv.value.trim().parse::<Value>().unwrap());
+                    let param =
+                        Param::new_key_value(name, $kv.value.trim().parse::<Value>().unwrap());
                     spec.params_mut().push(param);
                 };
             }

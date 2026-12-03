@@ -119,7 +119,7 @@ serde = [
     "dep:serde",
     "mzpeaks/serde",
     "mzsignal?/serde",
-    "chrono/serde",
+    "jiff/serde",
     "dep:serde_json",
     "dep:serde_with",
     "mzdata-param/serde",
@@ -156,7 +156,7 @@ uuid = { version = "1.0", features = ["v4", "serde"], optional = true }
 
 indexmap = { version = "2.0.0", features = ["serde"] }
 
-chrono = { workspace = true }
+jiff = {workspace = true}
 bitflags = { workspace = true }
 identity-hash.workspace = true
 
@@ -200,7 +200,7 @@ reqwest = { version = "0.13", features = ["json", "blocking"], optional = true }
 futures = { version = "0.3", optional = true }
 
 # Thermo RAW-related features
-thermorawfilereader = { version = "=0.8.3", default-features = false, optional = true }
+thermorawfilereader = { version = "=0.8.7", default-features = false, optional = true }
 
 # Bruker TDF-related features
 rusqlite = { version = "0.31.0", optional = true }
@@ -214,6 +214,7 @@ libloading = { version = "0.8.6", optional = true }
 
 mzcv = { workspace = true, optional = true }
 phf = { workspace = true, optional = true }
+
 
 
 [dev-dependencies]
@@ -322,7 +323,6 @@ mzcv = { version = "0.3.0" }
 bincode = { version = "2"}
 context_error = {version = "0.3.0" }
 
-chrono = "0.4.37"
 regex = "1"
 bitflags = "2.5.0"
 
@@ -336,3 +336,4 @@ numpress = { version = "1.1.0", package = "numpress-rs" }
 bytemuck = { version = "1.18.0", features = ["extern_crate_alloc", "min_const_generics"] }
 base64-simd = "0.8.0"
 
+jiff = { version = "1.1.0" }

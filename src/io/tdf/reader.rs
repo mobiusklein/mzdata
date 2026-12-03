@@ -3,7 +3,6 @@ use std::{
     sync::Arc,
 };
 
-use chrono::DateTime;
 use mzdata_param::ControlledVocabulary::MS;
 
 #[allow(unused)]
@@ -959,7 +958,11 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
 
         let start_time = metadata.get("AcquisitionDateTime").and_then(|s| {
             let s = s.as_str();
-            DateTime::parse_from_rfc3339(&s).ok()
+            s.parse().inspect_err(
+                |e| {
+                    log::error!("Expected a dateTime value conforming to ISO 8601 standard: {e}");
+                }
+            ).ok()
         });
 
         MassSpectrometryRun::new(run_id, None, Some(1), Some(sf.id.clone()), start_time)

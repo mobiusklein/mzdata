@@ -3,7 +3,7 @@ use std::fmt::Display;
 use std::io::SeekFrom;
 use std::{io, mem};
 
-use chrono::{DateTime, FixedOffset};
+use jiff::Timestamp;
 use log::warn;
 use quick_xml::events::{BytesEnd, BytesStart, BytesText};
 use quick_xml::Error as XMLError;
@@ -663,7 +663,7 @@ pub struct FileMetadataBuilder<'a> {
     pub run_id: Option<String>,
     pub default_instrument_config: Option<u32>,
     pub default_source_file: Option<String>,
-    pub start_timestamp: Option<DateTime<FixedOffset>>,
+    pub start_timestamp: Option<Timestamp>,
 
     // SpectrumList attributes
     pub num_spectra: Option<u64>,
@@ -983,8 +983,8 @@ impl FileMetadataBuilder<'_> {
                             let val = attr
                                 .normalized_value(quick_xml::XmlVersion::Implicit1_0)
                                 .expect("Error decoding start timestamp");
-                            let val = DateTime::parse_from_rfc3339(&val).inspect_err(
-                                |&e| {
+                            let val = val.parse().inspect_err(
+                                |e| {
                                     log::error!("Expected a dateTime value conforming to ISO 8601 standard: {e}");
                                 }
                             ).ok();

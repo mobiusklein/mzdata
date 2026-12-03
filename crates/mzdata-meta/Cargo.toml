@@ -11,7 +11,7 @@ description.workspace = true
 
 [features]
 
-serde = ["dep:serde", "dep:serde_json", "dep:serde_with", "chrono/serde", "mzdata-param/serde"]
+serde = ["dep:serde", "dep:serde_json", "dep:serde_with", "jiff/serde", "mzdata-param/serde"]
 cv = ["mzdata-param/cv"]
 
 
@@ -26,7 +26,7 @@ serde_with = { workspace = true, optional = true }
 
 regex = { workspace = true }
 
-chrono = { workspace = true }
+jiff = { workspace = true }
 thiserror = { workspace = true }
 num-traits = { workspace = true }
 log = { workspace = true}

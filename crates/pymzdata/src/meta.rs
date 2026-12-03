@@ -648,14 +648,14 @@ impl PyMSRun {
     /// The run start time as an RFC 3339 string, if present.
     #[getter]
     fn start_time(&self) -> Option<String> {
-        self.0.start_time.map(|t| t.to_rfc3339())
+        self.0.start_time.map(|t| t.to_string())
     }
 
     fn __repr__(&self) -> String {
         format!(
             "MSRun(id={:?}, start_time={:?})",
             self.0.id,
-            self.0.start_time.map(|t| t.to_rfc3339())
+            self.0.start_time.map(|t| t.to_string())
         )
     }
 

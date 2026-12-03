@@ -153,6 +153,11 @@ impl PySpectrum {
         self.inner.precursor().cloned().map(PyPrecursor)
     }
 
+    #[getter]
+    fn precursors(&self) -> Vec<PyPrecursor> {
+        self.inner.precursor_iter().cloned().map(PyPrecursor).collect()
+    }
+
     fn params(&self) -> Vec<PyParam> {
         self.inner
             .description()

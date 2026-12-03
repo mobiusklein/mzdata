@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use chrono::{DateTime, FixedOffset};
+use jiff::Timestamp;
 use mzdata_param::{Param, ParamDescribed, ParamValue, impl_param_described};
 
 /// Metadata describing the experiment that does not belong in any other section
@@ -20,7 +20,7 @@ pub struct MassSpectrometryRun {
     /// source.
     pub default_source_file_id: Option<String>,
     /// The date and time acquisition began.
-    pub start_time: Option<DateTime<FixedOffset>>,
+    pub start_time: Option<Timestamp>,
     /// The controlled vocabulary and user parameters of the run itself
     pub params: Vec<Param>,
 }
@@ -31,7 +31,7 @@ impl MassSpectrometryRun {
         default_data_processing_id: Option<String>,
         default_instrument_id: Option<u32>,
         default_source_file_id: Option<String>,
-        start_time: Option<DateTime<FixedOffset>>,
+        start_time: Option<Timestamp>,
     ) -> Self {
         Self::new_with_parameters(
             id,
@@ -48,7 +48,7 @@ impl MassSpectrometryRun {
         default_data_processing_id: Option<String>,
         default_instrument_id: Option<u32>,
         default_source_file_id: Option<String>,
-        start_time: Option<DateTime<FixedOffset>>,
+        start_time: Option<Timestamp>,
         parameters: Vec<Param>,
     ) -> Self {
         Self {
