@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog],
 and this project adheres to [Semantic Versioning].
 
+## [0.69.1] - 2026-12-04
+
+### Changed
+
+- Upgrade `thermorawfilereader` v0.8.3
+- Upgrade to `thermorawfilereader.rs` v0.8.7, switch from `chrono` to `jiff` for time
+
 ## [0.69.0] - 2026-11-30
 
 ### Added
@@ -1362,7 +1369,8 @@ using mz_read macro. This also prevents potential version mismatches.
 
 <!-- Versions -->
 
-[unreleased]: https://github.com/mobiusklein/mzdata/compare/v0.69.0...HEAD
+[unreleased]: https://github.com/mobiusklein/mzdata/compare/v0.69.1...HEAD
+[0.69.1]: https://github.com/mobiusklein/mzdata/compare/v0.69.0...v0.69.1
 [0.69.0]: https://github.com/mobiusklein/mzdata/compare/v0.68.0...v0.69.0
 [0.68.0]: https://github.com/mobiusklein/mzdata/compare/v0.67.4...v0.68.0
 [0.67.4]: https://github.com/mobiusklein/mzdata/compare/v0.67.3...v0.67.4
