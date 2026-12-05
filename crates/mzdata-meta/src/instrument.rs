@@ -92,25 +92,21 @@ impl Component {
             ComponentType::Analyzer => it
                 .flat_map(|p| {
                     p.accession
-                        .and_then(|u| {
-                            MassAnalyzerTerm::from_accession(u)
-                        })
+                        .and_then(|u| MassAnalyzerTerm::from_accession(u))
                         .map(|u| u.name())
                 })
                 .next(),
             ComponentType::IonSource => it
                 .flat_map(|p| {
-                    p.accession.and_then(|u| {
-                            IonizationTypeTerm::from_accession(u)
-                        })
+                    p.accession
+                        .and_then(|u| IonizationTypeTerm::from_accession(u))
                         .map(|u| u.name())
                 })
                 .next(),
             ComponentType::Detector => it
                 .flat_map(|p| {
-                    p.accession.and_then(|u| {
-                            DetectorTypeTerm::from_accession(u)
-                        })
+                    p.accession
+                        .and_then(|u| DetectorTypeTerm::from_accession(u))
                         .map(|u| u.name())
                 })
                 .next(),
@@ -171,10 +167,26 @@ pub struct InstrumentConfiguration {
     /// A unique identifier translated to an ordinal identifying this configuration
     pub id: u32,
     /// A reference to the scan settings that governed this configuration, if any.
-    pub scan_settings_reference: Option<String>
+    pub scan_settings_reference: Option<String>,
 }
 
 impl InstrumentConfiguration {
+    pub fn new(
+        components: Vec<Component>,
+        params: ParamList,
+        software_reference: String,
+        id: u32,
+        scan_settings_reference: Option<String>,
+    ) -> Self {
+        Self {
+            components,
+            params,
+            software_reference,
+            id,
+            scan_settings_reference,
+        }
+    }
+
     /// Add a new [`Component`] to the configuration, added at the end of the list
     pub fn new_component(&mut self, component_type: ComponentType) -> &mut Component {
         let component = Component {

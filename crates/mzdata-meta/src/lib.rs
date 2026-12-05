@@ -185,8 +185,8 @@ macro_rules! cvmap {
 
         impl<P> From<P> for $enum_name where P: $crate::params::ParamLike {
             fn from(value: P) -> Self {
-                Self::from_accession(
-                    value.accession().expect(
+                Self::from_curie(
+                    &value.curie().expect(
                         concat!("Cannot convert an uncontrolled parameter to ", stringify!($enum_name)))
                 ).unwrap_or_else(
                     || panic!(
@@ -366,10 +366,10 @@ macro_rules! cvmap {
 
         impl<P> From<P> for $enum_name where P: $crate::params::ParamLike {
             fn from(value: P) -> Self {
-                Self::from_accession(
-                    value.accession().expect(
+                Self::from_curie(
+                    &value.curie().expect(
                         concat!("Cannot convert an uncontrolled parameter to ", stringify!($enum_name))),
-                    value.value().into()
+                    value.value().into(),
                 ).unwrap_or_else(
                     || panic!(
                         "Could not map {:?}:{} to {}",

@@ -2394,28 +2394,12 @@ impl<R: Read, C: CentroidLike, D: DeconvolutedCentroidLike> MSDataFileMetadata
 {
     crate::impl_metadata_trait!();
 
-    fn scan_settings(&self) -> Option<&Vec<ScanSettings>> {
-        Some(&self.scan_settings)
-    }
-
-    fn scan_settings_mut(&mut self) -> Option<&mut Vec<ScanSettings>> {
-        Some(&mut self.scan_settings)
-    }
-
     fn spectrum_count_hint(&self) -> Option<u64> {
         self.num_spectra
     }
 
     fn set_spectrum_count_hint(&mut self, _value: Option<u64>) {
         self.num_spectra = _value;
-    }
-
-    fn run_description(&self) -> Option<&MassSpectrometryRun> {
-        Some(&self.run)
-    }
-
-    fn run_description_mut(&mut self) -> Option<&mut MassSpectrometryRun> {
-        Some(&mut self.run)
     }
 }
 

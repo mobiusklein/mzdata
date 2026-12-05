@@ -8,6 +8,7 @@ use std::{
 };
 
 use log::warn;
+use mzdata_meta::FileMetadataConfig;
 use thiserror::Error;
 
 use mzpeaks::{CentroidLike, CentroidPeak, DeconvolutedCentroidLike, DeconvolutedPeak};
@@ -23,8 +24,7 @@ use super::super::{
 
 use crate::{
     meta::{
-        DataProcessing, FileDescription, InstrumentConfiguration, MSDataFileMetadata,
-        MassSpectrometryRun, Sample, Software,
+        FileDescription, MSDataFileMetadata,
     }, params::Value, prelude::SpectrumLike
 };
 
@@ -409,12 +409,7 @@ pub struct MGFReaderType<
     pub offset: usize,
     pub error: Option<MGFError>,
     index: OffsetIndex,
-    file_description: FileDescription,
-    instrument_configurations: HashMap<u32, InstrumentConfiguration>,
-    softwares: Vec<Software>,
-    samples: Vec<Sample>,
-    data_processings: Vec<DataProcessing>,
-    run: MassSpectrometryRun,
+    file_metadata: FileMetadataConfig,
     read_counter: usize,
     pub detail_level: DetailLevel,
     centroid_type: PhantomData<C>,
@@ -806,7 +801,7 @@ impl<
         }
     }
 
-    fn default_file_description() -> FileDescription {
+    pub(super) fn default_file_description() -> FileDescription {
         let mut fd = FileDescription::default();
         let mut term = Param::new();
         term.name = "MSn spectrum".to_owned();
@@ -833,6 +828,8 @@ impl<
     /// Create a new, unindexed MGF parser
     pub fn new(file: R) -> MGFReaderType<R, C, D> {
         let handle = io::BufReader::with_capacity(500, file);
+        let mut file_metadata = FileMetadataConfig::default();
+        *file_metadata.file_description_mut() = Self::default_file_description();
         MGFReaderType {
             handle,
             state: MGFParserState::Start,
@@ -841,13 +838,8 @@ impl<
             index: OffsetIndex::new("spectrum".to_owned()),
             centroid_type: PhantomData,
             deconvoluted_type: PhantomData,
-            instrument_configurations: HashMap::new(),
-            data_processings: Vec::new(),
-            softwares: Vec::new(),
-            samples: Vec::new(),
-            file_description: Self::default_file_description(),
+            file_metadata,
             detail_level: DetailLevel::Full,
-            run: MassSpectrometryRun::default(),
             read_counter: 0,
             indexing: Box::new(DefaultTitleIndexing()),
         }
@@ -1008,6 +1000,7 @@ impl<
     }
 
     fn set_index(&mut self, index: OffsetIndex) {
+        self.file_metadata.set_spectrum_count_hint(Some(index.len() as u64));
         self.index = index;
     }
 }
@@ -1096,23 +1089,7 @@ impl<
         D: DeconvolutedCentroidLike + From<DeconvolutedPeak>,
     > MSDataFileMetadata for MGFReaderType<R, C, D>
 {
-    crate::impl_metadata_trait!();
-
-    fn spectrum_count_hint(&self) -> Option<u64> {
-        if self.index.init {
-            Some(self.index.len() as u64)
-        } else {
-            None
-        }
-    }
-
-    fn run_description(&self) -> Option<&MassSpectrometryRun> {
-        Some(&self.run)
-    }
-
-    fn run_description_mut(&mut self) -> Option<&mut MassSpectrometryRun> {
-        Some(&mut self.run)
-    }
+    crate::delegate_impl_metadata_trait!(file_metadata);
 }
 
 impl<

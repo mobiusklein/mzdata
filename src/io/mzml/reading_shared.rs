@@ -5,6 +5,7 @@ use std::{io, mem};
 
 use jiff::Timestamp;
 use log::warn;
+use mzdata_meta::{FileMetadataConfig, MassSpectrometryRun};
 use quick_xml::events::{BytesEnd, BytesStart, BytesText};
 use quick_xml::Error as XMLError;
 
@@ -674,6 +675,25 @@ impl XMLParseBase for FileMetadataBuilder<'_> {}
 impl CVParamParse for FileMetadataBuilder<'_> {}
 
 impl FileMetadataBuilder<'_> {
+    pub fn make_run(&self) -> MassSpectrometryRun {
+        MassSpectrometryRun::new(
+            self.run_id.clone(),
+            self.default_data_processing.clone(),
+            self.default_instrument_config.clone(),
+            self.default_source_file.clone(),
+            self.start_timestamp.clone())
+    }
+    pub fn as_file_metadata(&self) -> FileMetadataConfig {
+        FileMetadataConfig::new(
+            self.file_description.clone(),
+            self.instrument_configurations.iter().cloned().map(|v| (v.id, v)).collect(),
+            self.softwares.clone(),
+            self.samples.clone(),
+            self.scan_settings.clone(),
+            self.data_processings.clone(),
+            self.make_run(), self.num_spectra)
+    }
+
     pub fn start_element(&mut self, event: &BytesStart, state: MzMLParserState) -> ParserResult {
         let elt_name = event.name();
         match elt_name.as_ref() {

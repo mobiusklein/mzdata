@@ -7,6 +7,7 @@ use std::{
 };
 
 use log::{trace, warn};
+use mzdata_meta::FileMetadataConfig;
 use quick_xml::{
     events::{BytesEnd, BytesStart, BytesText, Event},
     Error as XMLError, Reader,
@@ -25,10 +26,7 @@ use crate::{
         utils::DetailLevel,
         OffsetIndex,
     },
-    meta::{
-        DataProcessing, FileDescription, InstrumentConfiguration, MassSpectrometryRun, Sample,
-        ScanSettings, Software,
-    },
+    meta::MassSpectrometryRun,
     params::{ControlledVocabulary, Param, ParamValue},
     prelude::*,
     spectrum::{
@@ -542,16 +540,8 @@ pub struct ImzMLReaderType<
     error: Option<Box<MzMLParserError>>,
     pub spectrum_index: OffsetIndex,
     pub chromatogram_index: Box<OffsetIndex>,
-    pub(crate) file_description: FileDescription,
-    /// A mapping of different instrument configurations (source, analyzer, detector) components
-    pub(crate) instrument_configurations: HashMap<u32, InstrumentConfiguration>,
-    /// Any referenceable param groups that are encountered when parsing the metadata section live here.
+    pub(crate) file_metadata: FileMetadataConfig,
     pub(crate) reference_param_groups: HashMap<String, Vec<Param>>,
-    pub(crate) softwares: Vec<Software>,
-    pub(crate) samples: Vec<Sample>,
-
-    pub(crate) data_processings: Vec<DataProcessing>,
-    pub(crate) scan_settings: Vec<ScanSettings>,
     pub detail_level: DetailLevel,
 
     // SpectrumList attributes
@@ -640,14 +630,8 @@ impl<
             buffer: Bytes::new(),
             spectrum_index: OffsetIndex::new("spectrum".to_owned()),
             chromatogram_index: Box::new(OffsetIndex::new("chromatogram".to_owned())),
-
-            file_description: FileDescription::default(),
-            scan_settings: Default::default(),
-            instrument_configurations: HashMap::new(),
-            softwares: Vec::new(),
-            samples: Vec::new(),
-            data_processings: Vec::new(),
-            reference_param_groups: HashMap::new(),
+            reference_param_groups: Default::default(),
+            file_metadata: FileMetadataConfig::default(),
             detail_level,
 
             centroid_type: PhantomData,
@@ -793,18 +777,8 @@ impl<
             }));
         }
         // Extract standard mzML metadata (already present)
-        self.file_description = accumulator.mzml_metadata_builder.file_description;
-        self.instrument_configurations = accumulator
-            .mzml_metadata_builder
-            .instrument_configurations
-            .into_iter()
-            .map(|ic| (ic.id, ic))
-            .collect();
-        self.softwares = accumulator.mzml_metadata_builder.softwares;
-        self.samples = accumulator.mzml_metadata_builder.samples;
-        self.data_processings = accumulator.mzml_metadata_builder.data_processings;
+        self.file_metadata = accumulator.mzml_metadata_builder.as_file_metadata();
         self.reference_param_groups = accumulator.mzml_metadata_builder.reference_param_groups;
-        self.scan_settings = accumulator.mzml_metadata_builder.scan_settings;
         self.run.id = accumulator.mzml_metadata_builder.run_id;
         self.run.default_instrument_id =
             accumulator.mzml_metadata_builder.default_instrument_config;
@@ -1432,11 +1406,13 @@ impl<
     /// Builds an offset index to each `<spectrum>` XML element
     /// by doing a fast pre-scan of the XML file.
     pub fn build_index(&mut self) -> u64 {
-        crate::io::mzml::build_spectrum_index(
+        let n = crate::io::mzml::build_spectrum_index(
             &mut self.handle,
             &mut self.spectrum_index,
             &mut self.buffer,
-        )
+        );
+        self.file_metadata.set_spectrum_count_hint(Some(self.spectrum_index.len() as u64));
+        n
     }
 }
 
@@ -1550,31 +1526,8 @@ impl<C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFro
 impl<R: Read + Seek, S: Read + Seek, C: CentroidLike, D: DeconvolutedCentroidLike>
     MSDataFileMetadata for ImzMLReaderType<R, S, C, D>
 {
-    crate::impl_metadata_trait!();
+    crate::delegate_impl_metadata_trait!(file_metadata);
 
-    fn scan_settings(&self) -> Option<&Vec<ScanSettings>> {
-        Some(&self.scan_settings)
-    }
-
-    fn scan_settings_mut(&mut self) -> Option<&mut Vec<ScanSettings>> {
-        Some(&mut self.scan_settings)
-    }
-
-    fn spectrum_count_hint(&self) -> Option<u64> {
-        self.num_spectra
-    }
-
-    fn set_spectrum_count_hint(&mut self, _value: Option<u64>) {
-        self.num_spectra = _value;
-    }
-
-    fn run_description(&self) -> Option<&MassSpectrometryRun> {
-        Some(&self.run)
-    }
-
-    fn run_description_mut(&mut self) -> Option<&mut MassSpectrometryRun> {
-        Some(&mut self.run)
-    }
 }
 
 pub type ImzMLReader<R, S> = ImzMLReaderType<R, S, CentroidPeak, DeconvolutedPeak>;

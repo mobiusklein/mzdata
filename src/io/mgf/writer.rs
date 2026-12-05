@@ -1,10 +1,9 @@
-
-use std::collections::HashMap;
 use std::io::{self, prelude::*, BufWriter};
 use std::marker::PhantomData;
 use std::str;
 
 
+use mzdata_meta::FileMetadataConfig;
 use mzpeaks::{
     peak::KnownCharge, CentroidPeak, DeconvolutedPeak, IntensityMeasurement, MZLocated,
     PeakCollection,
@@ -12,10 +11,7 @@ use mzpeaks::{
 
 use crate::prelude::*;
 
-use crate::meta::{
-    DataProcessing, FileDescription, InstrumentConfiguration, MSDataFileMetadata,
-    MassSpectrometryRun, Sample, Software,
-};
+use crate::meta::MSDataFileMetadata;
 use crate::params::{
     ControlledVocabulary, ParamDescribed, ParamLike, CURIE,
 };
@@ -135,13 +131,8 @@ pub struct MGFWriterType<
     pub offset: usize,
     centroid_type: PhantomData<C>,
     deconvoluted_type: PhantomData<D>,
-    file_description: FileDescription,
-    instrument_configurations: HashMap<u32, InstrumentConfiguration>,
-    softwares: Vec<Software>,
-    samples: Vec<Sample>,
-    data_processings: Vec<DataProcessing>,
+    file_metadata: FileMetadataConfig,
     style_type: PhantomData<Y>,
-    run: MassSpectrometryRun,
 }
 
 impl<W: io::Write, C: CentroidLike, D: DeconvolutedCentroidLike, Y: MGFHeaderStyle>
@@ -154,12 +145,7 @@ impl<W: io::Write, C: CentroidLike, D: DeconvolutedCentroidLike, Y: MGFHeaderSty
             offset: 0,
             centroid_type: PhantomData,
             deconvoluted_type: PhantomData,
-            file_description: Default::default(),
-            instrument_configurations: Default::default(),
-            softwares: Default::default(),
-            samples: Default::default(),
-            data_processings: Default::default(),
-            run: Default::default(),
+            file_metadata: FileMetadataConfig::default(),
             style_type: PhantomData,
         }
     }
@@ -345,15 +331,7 @@ TITLE="#,
 impl<W: io::Write, C: CentroidLike, D: DeconvolutedCentroidLike, Y: MGFHeaderStyle>
     MSDataFileMetadata for MGFWriterType<W, C, D, Y>
 {
-    crate::impl_metadata_trait!();
-
-    fn run_description(&self) -> Option<&MassSpectrometryRun> {
-        Some(&self.run)
-    }
-
-    fn run_description_mut(&mut self) -> Option<&mut MassSpectrometryRun> {
-        Some(&mut self.run)
-    }
+    crate::delegate_impl_metadata_trait!(file_metadata);
 }
 
 impl<W: io::Write, C: CentroidLike + 'static, D: DeconvolutedCentroidLike + 'static>

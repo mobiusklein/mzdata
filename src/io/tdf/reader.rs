@@ -3,6 +3,7 @@ use std::{
     sync::Arc,
 };
 
+use mzdata_meta::FileMetadataConfig;
 use mzdata_param::ControlledVocabulary::MS;
 
 #[allow(unused)]
@@ -12,7 +13,7 @@ use crate::{
     curie,
     io::{DetailLevel, IntoIonMobilityFrameSource, IonMobilityFrameAccessError, OffsetIndex},
     meta::{
-        Component, ComponentType, DataProcessing, DetectorTypeTerm,
+        Component, ComponentType, DetectorTypeTerm,
         DissociationMethodTerm::CollisionInducedDissociation, FileDescription,
         InstrumentConfiguration, MassAnalyzerTerm, MassSpectrometerFileFormatTerm,
         MassSpectrometryRun, NativeSpectrumIdentifierFormatTerm, Sample, Software, SoftwareTerm,
@@ -154,19 +155,7 @@ pub struct TDFFrameReaderType<
     offset_index: OffsetIndex,
     calibration_models: CalibrationParameters,
     export_models_as_params: bool,
-    /// The description of the file's contents and the previous data files that were
-    /// consumed to produce it.
-    pub(crate) file_description: FileDescription,
-    /// A mapping of different instrument configurations (source, analyzer, detector) components
-    /// by ID string.
-    pub(crate) instrument_configurations: HashMap<u32, InstrumentConfiguration>,
-    /// The different software components that were involved in the processing and creation of this
-    /// file.
-    pub(crate) softwares: Vec<Software>,
-    pub(crate) samples: Vec<Sample>,
-    /// The data processing and signal transformation operations performed on the raw data in previous
-    /// source files to produce this file's contents.
-    pub(crate) data_processings: Vec<DataProcessing>,
+    file_metadata: FileMetadataConfig,
     pub detail_level: DetailLevel,
 
     // SpectrumList attributes
@@ -290,11 +279,7 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
             index: 0,
             offset_index: OffsetIndex::new("spectrum".into()),
             calibration_models,
-            instrument_configurations: HashMap::default(),
-            file_description: FileDescription::default(),
-            softwares: Vec::new(),
-            data_processings: Vec::new(),
-            samples: Vec::new(),
+            file_metadata: FileMetadataConfig::default(),
             export_models_as_params: false,
             run: MassSpectrometryRun::default(),
             detail_level,
@@ -965,7 +950,7 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
             ).ok()
         });
 
-        MassSpectrometryRun::new(run_id, None, Some(1), Some(sf.id.clone()), start_time)
+        MassSpectrometryRun::new(run_id, None, Some(0), Some(sf.id.clone()), start_time)
     }
 
     fn build_sample(&self, metadata: &HashMap<String, Value>) -> Option<Sample> {
@@ -983,12 +968,16 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
         let metadata = self.tdf_reader.metadata().unwrap();
         let file_description = self.build_file_description()?;
 
-        self.softwares = self.build_software_from_metadata(&metadata);
-        self.instrument_configurations
-            .insert(0, self.build_instrument_configuration(&metadata));
-        self.samples.extend(self.build_sample(&metadata));
-        self.run = self.build_ms_run(&metadata, &file_description);
-        self.file_description = file_description;
+        *self.file_metadata.softwares_mut() = self.build_software_from_metadata(&metadata);
+        let ic = self.build_instrument_configuration(&metadata);
+        self.file_metadata.instrument_configurations_mut()
+            .insert(0, ic);
+        let sample = self.build_sample(&metadata);
+        self.file_metadata.samples_mut().extend(sample);
+        let mut run = self.build_ms_run(&metadata, &file_description);
+        self.file_metadata.run_description_mut().replace(&mut run);
+        *self.file_metadata.file_description_mut() = file_description;
+        self.file_metadata.set_spectrum_count_hint(Some(self.entry_index.len() as u64));
         Ok(())
     }
 }
@@ -996,23 +985,7 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
 impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownCharge>
     MSDataFileMetadata for TDFFrameReaderType<C, D>
 {
-    crate::impl_metadata_trait!();
-
-    fn run_description(&self) -> Option<&MassSpectrometryRun> {
-        Some(&self.run)
-    }
-
-    fn run_description_mut(&mut self) -> Option<&mut MassSpectrometryRun> {
-        Some(&mut self.run)
-    }
-
-    fn spectrum_count_hint(&self) -> Option<u64> {
-        Some(self.entry_index.len() as u64)
-    }
-
-    fn source_file_name(&self) -> Option<&str> {
-        self.metadata.path.to_str()
-    }
+    crate::delegate_impl_metadata_trait!(file_metadata);
 }
 
 impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownCharge>
@@ -1184,11 +1157,7 @@ impl<
             index: view.index,
             calibration_models: view.calibration_models,
             offset_index: view.offset_index,
-            file_description: view.file_description,
-            instrument_configurations: view.instrument_configurations,
-            softwares: view.softwares,
-            samples: view.samples,
-            data_processings: view.data_processings,
+            file_metadata: view.file_metadata,
             detail_level: view.detail_level,
             run: view.run,
             _c: PhantomData,

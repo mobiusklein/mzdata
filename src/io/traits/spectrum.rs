@@ -822,21 +822,7 @@ mod recv {
         S: SpectrumLike<C, D> + Send,
     > {
         receiver: Receiver<S>,
-
-        pub(crate) file_description: FileDescription,
-        /// A mapping of different instrument configurations (source, analyzer, detector) components
-        /// by ID string.
-        pub(crate) instrument_configurations: HashMap<u32, InstrumentConfiguration>,
-        /// The different software components that were involved in the processing and creation of this
-        /// file.
-        pub(crate) softwares: Vec<Software>,
-        pub(crate) samples: Vec<Sample>,
-        /// The data processing and signal transformation operations performed on the raw data in previous
-        /// source files to produce this file's contents.
-        pub(crate) data_processings: Vec<DataProcessing>,
-        // SpectrumList attributes
-        pub(crate) run: MassSpectrometryRun,
-        num_spectra: Option<u64>,
+        file_metadata: FileMetadataConfig,
         _c: PhantomData<C>,
         _d: PhantomData<D>,
     }
@@ -863,13 +849,7 @@ mod recv {
         fn from(value: Receiver<S>) -> Self {
             Self {
                 receiver: value,
-                file_description: Default::default(),
-                instrument_configurations: Default::default(),
-                softwares: Default::default(),
-                samples: Default::default(),
-                data_processings: Default::default(),
-                run: Default::default(),
-                num_spectra: Default::default(),
+                file_metadata: Default::default(),
                 _c: PhantomData,
                 _d: PhantomData,
             }
@@ -879,19 +859,7 @@ mod recv {
     impl<C: CentroidLike + Send, D: DeconvolutedCentroidLike + Send, S: SpectrumLike<C, D> + Send>
         MSDataFileMetadata for SpectrumReceiver<C, D, S>
     {
-        crate::impl_metadata_trait!();
-
-        fn spectrum_count_hint(&self) -> Option<u64> {
-            self.num_spectra
-        }
-
-        fn run_description(&self) -> Option<&MassSpectrometryRun> {
-            Some(&self.run)
-        }
-
-        fn run_description_mut(&mut self) -> Option<&mut MassSpectrometryRun> {
-            Some(&mut self.run)
-        }
+        crate::delegate_impl_metadata_trait!(file_metadata);
     }
 
     impl<C: CentroidLike + Send, D: DeconvolutedCentroidLike + Send, S: SpectrumLike<C, D> + Send>
@@ -910,13 +878,15 @@ mod recv {
         ) -> Self {
             Self {
                 receiver,
-                file_description,
-                instrument_configurations,
-                softwares,
-                samples,
-                data_processings,
-                run,
-                num_spectra,
+                file_metadata: FileMetadataConfig::new(
+                    file_description,
+                    instrument_configurations,
+                    softwares,
+                    samples,
+                    Default::default(),
+                    data_processings,
+                    run,
+                    num_spectra),
                 _c: PhantomData,
                 _d: PhantomData,
             }

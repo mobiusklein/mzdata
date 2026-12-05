@@ -3,9 +3,9 @@ use std::{
     ops::{Deref, DerefMut},
 };
 
-
 use super::{
-    DataProcessing, FileDescription, InstrumentConfiguration, MassSpectrometryRun, Sample, Software, ScanSettings
+    DataProcessing, FileDescription, InstrumentConfiguration, MassSpectrometryRun, Sample,
+    ScanSettings, Software,
 };
 
 /// Mass spectrometry data files have several facets of descriptive metadata
@@ -77,14 +77,10 @@ pub trait MSDataFileMetadata {
 
         match source.run_description() {
             Some(run) => {
-                let desc = self.run_description_mut();
-                if let Some(r) = desc {
-                    *r = run.clone();
-                };
+                self.set_run_description(run.clone());
             }
             None => {
-                let mut desc = self.run_description_mut();
-                desc.take();
+                self.set_run_description(Default::default());
             }
         }
     }
@@ -94,6 +90,7 @@ pub trait MSDataFileMetadata {
         None
     }
 
+    /// Set the hint if it is available to be set
     fn set_spectrum_count_hint(&mut self, _value: Option<u64>) {}
 
     /// Access the [`MassSpectrometryRun`] metadata record if it is available
@@ -105,6 +102,12 @@ pub trait MSDataFileMetadata {
     fn run_description_mut(&mut self) -> Option<&mut MassSpectrometryRun> {
         None
     }
+
+    /// Set the [`MassSpectrometryRun`] metadata record even if one does not yet
+    /// exist.
+    ///
+    /// This is a no-op if the underlying type does not store the run itself
+    fn set_run_description(&mut self, _run: MassSpectrometryRun) {}
 
     /// Get the name of the primary source file, if available
     fn source_file_name(&self) -> Option<&str> {
@@ -131,16 +134,20 @@ pub struct FileMetadataConfig {
     /// file.
     pub(crate) softwares: Vec<Software>,
 
+    /// The list of samples which were analyzed in this file
     pub(crate) samples: Vec<Sample>,
 
+    /// The list of shared parameters that describe scans in this file
     pub(crate) scan_settings: Vec<ScanSettings>,
 
     /// The data processing and signal transformation operations performed on the raw data in previous
     /// source files to produce this file's contents.
     pub(crate) data_processings: Vec<DataProcessing>,
 
-    // MS run attributes
+    /// MS run attributes
     pub(crate) run: MassSpectrometryRun,
+
+    /// The number of spectra in the run
     pub(crate) num_spectra: Option<u64>,
 }
 
@@ -181,22 +188,62 @@ where
 }
 
 impl MSDataFileMetadata for FileMetadataConfig {
-    crate::impl_metadata_trait!();
-
-    fn scan_settings(&self) -> Option<&Vec<ScanSettings>> {
-        Some(&self.scan_settings)
+    fn data_processings(&self) -> &Vec<crate::DataProcessing> {
+        &self.data_processings
+    }
+    fn instrument_configurations(
+        &self,
+    ) -> &std::collections::HashMap<u32, crate::InstrumentConfiguration> {
+        &self.instrument_configurations
+    }
+    fn file_description(&self) -> &crate::FileDescription {
+        &self.file_description
+    }
+    fn softwares(&self) -> &Vec<crate::Software> {
+        &self.softwares
+    }
+    fn data_processings_mut(&mut self) -> &mut Vec<crate::DataProcessing> {
+        &mut self.data_processings
+    }
+    fn instrument_configurations_mut(
+        &mut self,
+    ) -> &mut std::collections::HashMap<u32, crate::InstrumentConfiguration> {
+        &mut self.instrument_configurations
+    }
+    fn file_description_mut(&mut self) -> &mut crate::FileDescription {
+        &mut self.file_description
     }
 
-    fn scan_settings_mut(&mut self) -> Option<&mut Vec<ScanSettings>> {
-        Some(&mut self.scan_settings)
+    fn softwares_mut(&mut self) -> &mut Vec<crate::Software> {
+        &mut self.softwares
     }
 
-    fn run_description(&self) -> Option<&MassSpectrometryRun> {
+    fn samples(&self) -> &Vec<crate::Sample> {
+        &self.samples
+    }
+
+    fn samples_mut(&mut self) -> &mut Vec<crate::Sample> {
+        &mut self.samples
+    }
+
+    fn run_description(&self) -> Option<&crate::MassSpectrometryRun> {
         Some(&self.run)
     }
 
-    fn run_description_mut(&mut self) -> Option<&mut MassSpectrometryRun> {
+    fn run_description_mut(&mut self) -> Option<&mut crate::MassSpectrometryRun> {
         Some(&mut self.run)
+    }
+
+    fn set_run_description(&mut self, run: crate::MassSpectrometryRun) {
+        self.run = run;
+    }
+
+    fn scan_settings(&self) -> Option<&Vec<crate::ScanSettings>> {
+        Some(&self.scan_settings)
+    }
+
+    fn scan_settings_mut(&mut self) -> Option<&mut Vec<crate::ScanSettings>> {
+        Some(&mut self.scan_settings)
     }
 
     fn set_spectrum_count_hint(&mut self, _value: Option<u64>) {
@@ -214,19 +261,7 @@ impl MSDataFileMetadata for FileMetadataConfig {
 /// the optional methods.
 macro_rules! impl_metadata_trait {
     (extended) => {
-        $crate::impl_metadata_trait();
-
-        fn spectrum_count_hint(&self) -> Option<u64> {
-            self.num_spectra
-        }
-
-        fn run_description(&self) -> Option<&$crate::MassSpectrometryRun> {
-            Some(&self.run)
-        }
-
-        fn run_description_mut(&mut self) -> Option<&mut $crate::MassSpectrometryRun> {
-            Some(&mut self.run)
-        }
+        $crate::impl_metadata_trait!();
     };
     () => {
         fn data_processings(&self) -> &Vec<$crate::DataProcessing> {
@@ -269,6 +304,26 @@ macro_rules! impl_metadata_trait {
 
         fn samples_mut(&mut self) -> &mut Vec<$crate::Sample> {
             &mut self.samples
+        }
+
+        fn run_description(&self) -> Option<&$crate::MassSpectrometryRun> {
+            Some(&self.run)
+        }
+
+        fn run_description_mut(&mut self) -> Option<&mut $crate::MassSpectrometryRun> {
+            Some(&mut self.run)
+        }
+
+        fn scan_settings(&self) -> Option<&Vec<$crate::ScanSettings>> {
+            Some(&self.scan_settings)
+        }
+
+        fn scan_settings_mut(&mut self) -> Option<&mut Vec<$crate::ScanSettings>> {
+            Some(&mut self.scan_settings)
+        }
+
+        fn set_run_description(&mut self, run: $crate::MassSpectrometryRun) {
+            self.run = run;
         }
     };
 }
@@ -346,6 +401,12 @@ macro_rules! delegate_impl_metadata_trait {
             step.spectrum_count_hint()
         }
 
+        fn set_spectrum_count_hint(&mut self, _value: Option<u64>) {
+            let $self = self;
+            let step = $mut_impl;
+            step.set_spectrum_count_hint(_value);
+        }
+
         fn run_description(&self) -> Option<&$crate::MassSpectrometryRun> {
             let $self = self;
             let step = $impl;
@@ -356,6 +417,12 @@ macro_rules! delegate_impl_metadata_trait {
             let $self = self;
             let step = $mut_impl;
             step.run_description_mut()
+        }
+
+        fn set_run_description(&mut self, run: $crate::MassSpectrometryRun) {
+            let $self = self;
+            let step = $mut_impl;
+            step.set_run_description(run);
         }
 
         fn source_file_name(&self) -> Option<&str> {
@@ -377,7 +444,7 @@ macro_rules! delegate_impl_metadata_trait {
         }
     };
     ($src:tt, extended) => {
-        $crate::delegate_impl_metadata_trait($src);
+        $crate::delegate_impl_metadata_trait!($src);
     };
     ($src:tt) => {
         $crate::delegate_impl_metadata_trait!(expr, this => { &this.$src }, &mut => { &mut this.$src });

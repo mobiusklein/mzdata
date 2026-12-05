@@ -23,11 +23,12 @@ use mzpeaks::{CentroidPeak, DeconvolutedPeak};
 
 use crate::io::traits::IonMobilityFrameWriter;
 use crate::meta::{
-    ComponentType, DataProcessing, FileDescription, InstrumentConfiguration, MSDataFileMetadata, MassSpectrometryRun, Sample, ScanSettings, Software
+    ComponentType, DataProcessing, FileDescription, InstrumentConfiguration, MSDataFileMetadata,
+    MassSpectrometryRun, Sample, ScanSettings, Software,
 };
 use crate::params::{
-    AccessionIntCode, ControlledVocabulary, Param, ParamCow, ParamDescribed,
-    ParamLike, ParamValue, Unit, ValueRef,
+    AccessionIntCode, ControlledVocabulary, Param, ParamCow, ParamDescribed, ParamLike, ParamValue,
+    Unit, ValueRef,
 };
 use crate::spectrum::bindata::{
     to_bytes, ArrayRetrievalError, ArrayType, BinaryArrayMap, BinaryCompressionType,
@@ -459,7 +460,6 @@ impl Default for CompressionRegistry {
     }
 }
 
-
 impl CompressionRegistry {
     pub fn new(
         methods: Vec<((ArrayType, BinaryDataArrayType), BinaryCompressionType)>,
@@ -489,13 +489,15 @@ impl CompressionRegistry {
         dtype: BinaryDataArrayType,
         method: BinaryCompressionType,
     ) {
-        let val = self.methods.iter_mut().find(|(k, _)| {
-            (k.0 == array_type) && (k.1 == dtype)
-        });
+        let val = self
+            .methods
+            .iter_mut()
+            .find(|(k, _)| (k.0 == array_type) && (k.1 == dtype));
         if let Some((_, v)) = val {
             *v = Self::check(method);
         } else {
-            self.methods.push(((array_type, dtype), Self::check(method)))
+            self.methods
+                .push(((array_type, dtype), Self::check(method)))
         }
     }
 
@@ -507,10 +509,15 @@ impl CompressionRegistry {
         self.get_compression_method(&array.name, array.dtype)
     }
 
-    pub fn get_compression_method(&self, array_type: &ArrayType, dtype: BinaryDataArrayType) -> BinaryCompressionType {
-        let val = self.methods.iter().find(|(k, _)| {
-            (k.0 == *array_type) && (k.1 == dtype)
-        });
+    pub fn get_compression_method(
+        &self,
+        array_type: &ArrayType,
+        dtype: BinaryDataArrayType,
+    ) -> BinaryCompressionType {
+        let val = self
+            .methods
+            .iter()
+            .find(|(k, _)| (k.0 == *array_type) && (k.1 == dtype));
         if let Some((_, v)) = val {
             *v
         } else {
@@ -518,7 +525,6 @@ impl CompressionRegistry {
         }
     }
 }
-
 
 impl From<BinaryCompressionType> for CompressionRegistry {
     fn from(value: BinaryCompressionType) -> Self {
@@ -675,7 +681,7 @@ impl<
         D: DeconvolutedCentroidLike + BuildArrayMapFrom,
     > MSDataFileMetadata for MzMLWriterType<W, C, D>
 {
-    crate::impl_metadata_trait!();
+    crate::impl_metadata_trait!(extended);
 
     fn spectrum_count_hint(&self) -> Option<u64> {
         Some(self.spectrum_count)
@@ -685,14 +691,6 @@ impl<
         if let Some(value) = value {
             self.spectrum_count = value;
         };
-    }
-
-    fn run_description(&self) -> Option<&MassSpectrometryRun> {
-        Some(&self.run)
-    }
-
-    fn run_description_mut(&mut self) -> Option<&mut MassSpectrometryRun> {
-        Some(&mut self.run)
     }
 }
 
@@ -1079,7 +1077,7 @@ where
 
     fn write_scan_settings_list(&mut self) -> WriterResult {
         if self.scan_settings.is_empty() {
-            return Ok(())
+            return Ok(());
         }
         let mut outer = bstart!("scanSettingsList");
         let count = self.samples.len().to_string();
@@ -1100,7 +1098,8 @@ where
                 for sf_ref in settings.source_file_refs.iter() {
                     let sf_ref_tag = bstart!("sourceFileRef");
                     self.handle.write_event(Event::Start(sf_ref_tag.borrow()))?;
-                    self.handle.write_event(Event::Text(BytesText::new(sf_ref)))?;
+                    self.handle
+                        .write_event(Event::Text(BytesText::new(sf_ref)))?;
                     self.handle.write_event(Event::End(sf_ref_tag.to_end()))?;
                 }
                 self.handle.write_event(Event::End(inner.to_end()))?;
@@ -1227,17 +1226,40 @@ where
             return self.transition_err(MzMLWriterState::Run);
         }
         let mut run = bstart!("run");
-        attrib!("id", "1", run);
-        let mut keys: Vec<_> = self.instrument_configurations.keys().collect();
-        keys.sort();
-        if let Some(ic_ref) = keys.first() {
-            let inst_id = instrument_id(ic_ref);
+        let run_id = self.run.id.clone().unwrap_or_else(|| "1".to_string());
+        let default_instrument_id = self
+            .run
+            .default_instrument_id
+            .or_else(|| self.instrument_configurations.keys().copied().min());
+        attrib!("id", run_id, run);
+        if let Some(ic_ref) = default_instrument_id {
+            let inst_id = instrument_id(&ic_ref);
             attrib!("defaultInstrumentConfigurationRef", inst_id, run);
         }
-        if let Some(sf_ref) = self.file_description.source_files.first() {
-            attrib!("defaultSourceFileRef", sf_ref.id, run);
+
+        let sf_id = self.run.default_source_file_id.as_deref().or_else(|| {
+            self.file_description
+                .source_files
+                .first()
+                .map(|v| v.id.as_str())
+        });
+
+        if let Some(sf_ref) = sf_id {
+            attrib!("defaultSourceFileRef", sf_ref, run);
         };
+
+        if let Some(start_time) = self.run.start_time.as_ref() {
+            match jiff::fmt::rfc2822::DateTimePrinter::new().timestamp_to_rfc9110_string(start_time)
+            {
+                Ok(stamp) => attrib!("startTimeStamp", stamp, run),
+                Err(e) => {
+                    log::error!("Failed to format mzML run startTimeSamp: {e}");
+                }
+            }
+        }
+
         self.handle.write_event(Event::Start(run))?;
+        self.write_param_list(self.run.params.clone().iter())?;
         self.state = MzMLWriterState::Run;
         Ok(())
     }
@@ -1282,32 +1304,40 @@ where
 
     /// Get the compression method for the specified [`ArrayType`] and [`BinaryDataArrayType`],
     /// or the default compression method if a match is not found.
-    pub fn get_compression_method(&self, array_type: &ArrayType, dtype: BinaryDataArrayType) -> BinaryCompressionType {
-        self.data_array_compression.get_compression_method(array_type, dtype)
+    pub fn get_compression_method(
+        &self,
+        array_type: &ArrayType,
+        dtype: BinaryDataArrayType,
+    ) -> BinaryCompressionType {
+        self.data_array_compression
+            .get_compression_method(array_type, dtype)
     }
 
     /// Get the compression method for the provided [`DataArray`].
     ///
     /// This is a helper method that calls [`Self::get_compression_method`]
     pub fn get_compression_method_for(&self, array: &DataArray) -> BinaryCompressionType {
-        self.data_array_compression.get_compression_method_for(array)
+        self.data_array_compression
+            .get_compression_method_for(array)
     }
 
     /// Set the compression method for the specified [`ArrayType`] and [`BinaryDataArrayType`].
     ///
     /// Has no effect on the default compression method.
     pub fn set_compression_method(
-            &mut self,
-            array_type: ArrayType,
-            dtype: BinaryDataArrayType,
-            method: BinaryCompressionType,
-        ) {
-        self.data_array_compression.set_compression_method(array_type, dtype, method)
+        &mut self,
+        array_type: ArrayType,
+        dtype: BinaryDataArrayType,
+        method: BinaryCompressionType,
+    ) {
+        self.data_array_compression
+            .set_compression_method(array_type, dtype, method)
     }
 
     /// Specify the default compression method used
     pub fn set_default_compression_method(&mut self, method: BinaryCompressionType) {
-        self.data_array_compression.set_default_compression_method(method)
+        self.data_array_compression
+            .set_default_compression_method(method)
     }
 }
 
@@ -1600,8 +1630,11 @@ where
                     .with_unit("MS:1000131", "number of detector counts"),
             )?;
             if let Some(charge) = &ion.charge {
-                self.handle
-                    .write_param(&self.ms_cv.param_val("MS:1000041", "charge state", charge))?;
+                self.handle.write_param(&self.ms_cv.param_val(
+                    "MS:1000041",
+                    "charge state",
+                    charge,
+                ))?;
             }
             self.handle.write_param_list(ion.params().iter())?;
             end_event!(self, tag);
@@ -1645,7 +1678,13 @@ where
         Ok(())
     }
 
-    pub fn write_precursor<'a, I: Iterator<Item=&'a (impl PrecursorSelection + 'a)> + ExactSizeIterator>(&mut self, precursors: I) -> WriterResult {
+    pub fn write_precursor<
+        'a,
+        I: Iterator<Item = &'a (impl PrecursorSelection + 'a)> + ExactSizeIterator,
+    >(
+        &mut self,
+        precursors: I,
+    ) -> WriterResult {
         let mut precursor_list_tag = bstart!("precursorList");
         let n = precursors.len().to_string();
         attrib!("count", n, precursor_list_tag);
@@ -1830,7 +1869,8 @@ where
         }
 
         self.handle.write_param(
-            self.data_array_compression.get_compression_method_for(array)
+            self.data_array_compression
+                .get_compression_method_for(array)
                 .clone()
                 .as_param()
                 .as_ref()
@@ -1848,11 +1888,9 @@ where
                 p = p.with_unit_t(&array.unit);
                 self.handle.write_param(&p)?;
             }
-            _ => {
-                self
-                    .handle
-                    .write_param(&array.name.as_param_with_unit_const(array.unit))?
-            }
+            _ => self
+                .handle
+                .write_param(&array.name.as_param_with_unit_const(array.unit))?,
         }
 
         let bin = bstart!("binary");
