@@ -263,6 +263,11 @@ impl Param {
         self.unit = *unit;
         self
     }
+
+    /// Borrow a [`Param`] as a [`ParamCow`]
+    pub fn borrow(&self) -> crate::ParamCow<'_> {
+        (self).into()
+    }
 }
 
 impl ParamLike for Param {

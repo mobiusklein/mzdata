@@ -40,6 +40,29 @@ impl<U: Into<Value>> FromIterator<U> for ValueRef<'static> {
     }
 }
 
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for ValueRef<'static> {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de> {
+        let val = Value::deserialize(deserializer)?;
+        Ok(val.into())
+    }
+}
+
+impl From<Value> for ValueRef<'static> {
+    fn from(value: Value) -> Self {
+        match value {
+            Value::String(v) => ValueRef::String(Cow::Owned(v)),
+            Value::Float(v) => ValueRef::Float(v),
+            Value::Int(v) => ValueRef::Int(v),
+            Value::Buffer(items) => ValueRef::Buffer(Cow::Owned(items.to_vec())),
+            Value::Boolean(v) => ValueRef::Boolean(v),
+            Value::Empty => ValueRef::Empty,
+            Value::List(values) => ValueRef::List(Cow::Owned(values.to_vec())),
+        }
+    }
+}
 
 impl From<Vec<Value>> for ValueRef<'static> {
     fn from(value: Vec<Value>) -> Self {
@@ -351,6 +374,11 @@ impl<'a> ValueRef<'a> {
         } else {
             Err(ParamValueParseError::FailedToExtractBuffer)
         }
+    }
+
+    /// Coerce a [`ValueRef`] into a [`Value`]
+    pub fn to_owned(&self) -> Value {
+        self.clone().into()
     }
 }
 

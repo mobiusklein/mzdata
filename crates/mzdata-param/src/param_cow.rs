@@ -1,11 +1,10 @@
 use std::borrow::Cow;
 use std::str::{self, FromStr};
 
-
 use crate::{
-    AccessionIntCode, CURIE, ControlledVocabulary, Param, ParamLike, ParamValue, ParamValueParseError, Unit, Value, ValueRef
+    AccessionIntCode, CURIE, ControlledVocabulary, Param, ParamLike, ParamValue,
+    ParamValueParseError, Unit, Value, ValueRef,
 };
-
 
 /// A statically allocate-able or non-owned data version of [`Param`]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -189,6 +188,18 @@ impl<'a> From<ParamCow<'a>> for Param {
     }
 }
 
+impl<'a> From<&'a Param> for ParamCow<'a> {
+    fn from(value: &'a Param) -> Self {
+        ParamCow {
+            name: Cow::Borrowed(&value.name),
+            value: value.value(),
+            accession: value.accession,
+            controlled_vocabulary: value.controlled_vocabulary,
+            unit: value.unit,
+        }
+    }
+}
+
 impl PartialEq<CURIE> for ParamCow<'_> {
     fn eq(&self, other: &CURIE) -> bool {
         other.eq(self)
@@ -198,5 +209,47 @@ impl PartialEq<CURIE> for ParamCow<'_> {
 impl<'a> AsRef<ValueRef<'a>> for ParamCow<'a> {
     fn as_ref(&self) -> &ValueRef<'a> {
         &self.value
+    }
+}
+
+impl<'a> core::hash::Hash for ParamCow<'a> {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.name.hash(state);
+        self.value.hash(state);
+        self.accession.hash(state);
+        self.controlled_vocabulary.hash(state);
+        self.unit.hash(state);
+    }
+}
+
+impl<'a> core::fmt::Display for ParamCow<'a> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut body = if self.is_controlled() {
+            format!(
+                "{}:{}|{}={}",
+                String::from_utf8_lossy(self.controlled_vocabulary.unwrap().as_bytes()),
+                self.accession.unwrap(),
+                self.name,
+                self.value
+            )
+        } else {
+            format!("{}={}", self.name, self.value)
+        };
+        if self.unit != Unit::Unknown {
+            body.extend(format!(" {}", self.unit).chars());
+        };
+        f.write_str(body.as_str())
+    }
+}
+
+impl From<Param> for ParamCow<'static> {
+    fn from(value: Param) -> Self {
+        Self::new(
+            value.name.into(),
+            value.value.into(),
+            value.accession,
+            value.controlled_vocabulary,
+            value.unit,
+        )
     }
 }
