@@ -20,14 +20,24 @@ use quick_xml::{
 };
 
 use crate::{
-    io::{Generic3DIonMobilityFrameSource, IntoIonMobilityFrameSource, mzml::reading_shared::tag_to_state, utils::DetailLevel}, meta::{
+    io::{
+        mzml::reading_shared::tag_to_state, utils::DetailLevel, Generic3DIonMobilityFrameSource,
+        IntoIonMobilityFrameSource,
+    },
+    meta::{
         DataProcessing, DissociationEnergyTerm, FileDescription, InstrumentConfiguration,
         MSDataFileMetadata, MassSpectrometryRun, Sample, ScanSettings, Software,
-    }, params::{Param, ParamList, Unit}, prelude::{ParamLike, *}, spectrum::{
-        Chromatogram, ChromatogramLike, HasIonMobility, bindata::{
+    },
+    params::{Param, ParamList, Unit},
+    prelude::{ParamLike, *},
+    spectrum::{
+        bindata::{
             ArrayType, BinaryArrayMap, BinaryCompressionType, BinaryDataArrayType,
             BuildArrayMapFrom, BuildFromArrayMap, DataArray,
-        }, scan_properties::*, spectrum_types::{CentroidSpectrumType, MultiLayerSpectrum, RawSpectrum, Spectrum},
+        },
+        scan_properties::*,
+        spectrum_types::{CentroidSpectrumType, MultiLayerSpectrum, RawSpectrum, Spectrum},
+        Chromatogram, ChromatogramLike, HasIonMobility,
     },
 };
 
@@ -378,43 +388,53 @@ pub trait SpectrumBuilding<'a, C: CentroidLike, D: DeconvolutedCentroidLike, S: 
         match param.curie() {
             // isolation window target m/z
             Some(curie!(MS:1000827)) => {
-                window.target(
-                    param
-                        .to_f32()
-                        .expect("Failed to parse isolation window target"),
-                ).unit(param.unit());
+                window
+                    .target(
+                        param
+                            .to_f32()
+                            .expect("Failed to parse isolation window target"),
+                    )
+                    .unit(param.unit());
             }
             // isolation window lower offset
             Some(curie!(MS:1000828)) => {
-                window.lower_offset(
-                    param
-                        .to_f32()
-                        .expect("Failed to parse isolation window limit"),
-                ).unit(param.unit());
+                window
+                    .lower_offset(
+                        param
+                            .to_f32()
+                            .expect("Failed to parse isolation window limit"),
+                    )
+                    .unit(param.unit());
             }
             // isolation window upper offset
             Some(curie!(MS:1000829)) => {
-                window.upper_offset(
-                    param
-                        .to_f32()
-                        .expect("Failed to parse isolation window limit"),
-                ).unit(param.unit());
+                window
+                    .upper_offset(
+                        param
+                            .to_f32()
+                            .expect("Failed to parse isolation window limit"),
+                    )
+                    .unit(param.unit());
             }
             // deprecated lower limit
             Some(curie!(MS:1000794)) => {
-                window.lower_limit(
-                    param
-                        .to_f32()
-                        .expect("Failed to parse isolation window limit"),
-                ).unit(param.unit());
+                window
+                    .lower_limit(
+                        param
+                            .to_f32()
+                            .expect("Failed to parse isolation window limit"),
+                    )
+                    .unit(param.unit());
             }
             // deprecated upper limit
             Some(curie!(MS:1000793)) => {
-                window.upper_limit(
-                    param
-                        .to_f32()
-                        .expect("Failed to parse isolation window limit"),
-                ).unit(param.unit());
+                window
+                    .upper_limit(
+                        param
+                            .to_f32()
+                            .expect("Failed to parse isolation window limit"),
+                    )
+                    .unit(param.unit());
             }
             // no isolation, MSe/all ions fragmentation
             Some(curie!(MS:1003159)) => {
@@ -447,7 +467,7 @@ pub trait SpectrumBuilding<'a, C: CentroidLike, D: DeconvolutedCentroidLike, S: 
                 }
                 _ => {
                     window.param(param);
-                },
+                }
             },
         }
     }
@@ -912,7 +932,8 @@ impl<C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFro
                                     trace!("Stored spectrum index = {}", self.index);
                                 }
                                 b"dataProcessingRef" => {
-                                    let ident: Box<str> = String::from_utf8_lossy(&attr.value).into();
+                                    let ident: Box<str> =
+                                        String::from_utf8_lossy(&attr.value).into();
                                     self.spectrum_data_processing_ref = Some(ident);
                                 }
                                 _ => {}
@@ -1299,7 +1320,9 @@ impl<C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFro
                 }
                 MzMLParserState::Binary => return Ok(MzMLParserState::BinaryDataArray),
                 MzMLParserState::SpectrumList => return Ok(MzMLParserState::SpectrumListDone),
-                MzMLParserState::ChromatogramList => return Ok(MzMLParserState::ChromatogramListDone),
+                MzMLParserState::ChromatogramList => {
+                    return Ok(MzMLParserState::ChromatogramListDone)
+                }
                 _ => {}
             };
         }
@@ -1516,7 +1539,10 @@ impl<
                         Ok(state) => {
                             self.state = state;
                             match &self.state {
-                                MzMLParserState::SpectrumList | MzMLParserState::Spectrum => break,
+                                MzMLParserState::SpectrumList
+                                | MzMLParserState::ChromatogramList
+                                | MzMLParserState::Spectrum
+                                | MzMLParserState::ChromatogramDone => break,
                                 MzMLParserState::ParserError => {
                                     log::error!(
                                         "Encountered an error while starting {:?}",
@@ -2479,10 +2505,7 @@ mod test {
 
     #[test]
     fn test_read_into_replaces_spectrum() {
-        for level in [
-            DetailLevel::Full,
-            DetailLevel::MetadataOnly,
-        ] {
+        for level in [DetailLevel::Full, DetailLevel::MetadataOnly] {
             let mut reader = MzMLReader::open_path("test/data/small.mzML").unwrap();
             let mut reference = MzMLReader::open_path("test/data/small.mzML").unwrap();
             reader.set_detail_level(level);
