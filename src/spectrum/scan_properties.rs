@@ -3,7 +3,7 @@ pub use mzdata_spectrum::{
     Acquisition, Activation, AsPrecursorCollection, ChromatogramType, ChromatogramDescription,
     IonProperties, IsolationWindow, IsolationWindowState, Precursor, PrecursorSelection, Product,
     ScanPolarity, ScanCombination, ScanEvent, ScanWindow, SelectedIon, SignalContinuity, IonMobilityMeasure,
-    SpectrumDescription
+    SpectrumDescription, IsolationWindowBuilder
 };
 use crate::io::traits::SpectrumSource;
 
