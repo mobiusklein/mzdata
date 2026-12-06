@@ -154,13 +154,13 @@ pub trait ParamValue {
     /// Get the value as an `i32`, if possible
     fn to_i32(&self) -> Result<i32, ParamValueParseError> {
         let v = self.to_i64()?;
-        Ok(v as i32)
+        v.try_into().map_err(|e: std::num::TryFromIntError| ParamValueParseError::FailedToExtractInt(Some(e.to_string())))
     }
 
     /// Get the value as an `u64`, if possible
     fn to_u64(&self) -> Result<u64, ParamValueParseError> {
         let v = self.to_i64()?;
-        Ok(v as u64)
+        v.try_into().map_err(|e: std::num::TryFromIntError| ParamValueParseError::FailedToExtractInt(Some(e.to_string())))
     }
 
     /// Get the value as a string
