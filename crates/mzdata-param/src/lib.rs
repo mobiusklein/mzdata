@@ -293,6 +293,18 @@ impl From<String> for AccessionLike<'_> {
     }
 }
 
+impl From<CURIE> for AccessionLike<'_> {
+    fn from(value: CURIE) -> Self {
+        Self::CURIE(value)
+    }
+}
+
+impl<'a> From<&'a CURIE> for AccessionLike<'_> {
+    fn from(value: &'a CURIE) -> Self {
+        Self::CURIE(*value)
+    }
+}
+
 /// The concrete container type used to hold a [`Param`] collection, as referenced by
 /// [`ParamDescribed`] and the [`impl_param_described!`]/[`impl_param_described_deferred!`]
 /// macros.
