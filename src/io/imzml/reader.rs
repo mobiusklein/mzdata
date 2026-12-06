@@ -8,6 +8,7 @@ use std::{
 
 use log::{trace, warn};
 use mzdata_meta::FileMetadataConfig;
+use mzdata_spectrum::HasIonMobility;
 use quick_xml::{
     events::{BytesEnd, BytesStart, BytesText, Event},
     Error as XMLError, Reader,
@@ -19,21 +20,12 @@ use filename;
 
 use crate::{
     io::{
-        mzml::{
+        Generic3DIonMobilityFrameSource, OffsetIndex, mzml::{
             CVParamParse, EntryType, FileMetadataBuilder, IncrementingIdMap, MzMLParserError,
             MzMLParserState, MzMLSAX, MzMLSpectrumBuilder, ParserResult, SpectrumBuilding,
-        },
-        utils::DetailLevel,
-        OffsetIndex,
-    },
-    meta::MassSpectrometryRun,
-    params::{ControlledVocabulary, Param, ParamValue},
-    prelude::*,
-    spectrum::{
-        bindata::{ArrayType, BinaryCompressionType, BuildFromArrayMap},
-        Chromatogram,
-        spectrum_types::MultiLayerSpectrum,
-        IsolationWindow, Precursor, ScanWindow, SelectedIon,
+        }, utils::DetailLevel,
+    }, meta::MassSpectrometryRun, params::{ControlledVocabulary, Param, ParamValue}, prelude::*, spectrum::{
+        Chromatogram, IsolationWindow, Precursor, ScanWindow, SelectedIon, bindata::{ArrayType, BinaryCompressionType, BuildFromArrayMap}, spectrum_types::MultiLayerSpectrum,
     },
 };
 use mzpeaks::{prelude::*, CentroidPeak, DeconvolutedPeak};
@@ -1065,7 +1057,9 @@ impl<
                             self.ibd_handle.read_exact(&mut buffer).map_err(|e| {
                                 MzMLParserError::IOError(MzMLParserState::BinaryDataArray, e)
                             })?;
-                            array.set_data(buffer.into(), array.compression);
+                            array.set_data(buffer.into(), array.compression).map_err(|e| {
+                                MzMLParserError::ArrayDecodingError(MzMLParserState::BinaryDataArray, array.name.clone(), e)
+                            })?;
                             array.compression = BinaryCompressionType::Decoded;
                         }
                         // Strictly speaking there are specific CVs for compression of the IBD rather than using the ones in the standard PSI ontology.
@@ -1531,3 +1525,32 @@ impl<R: Read + Seek, S: Read + Seek, C: CentroidLike, D: DeconvolutedCentroidLik
 }
 
 pub type ImzMLReader<R, S> = ImzMLReaderType<R, S, CentroidPeak, DeconvolutedPeak>;
+
+impl<
+        C: CentroidLike + BuildFromArrayMap,
+        D: DeconvolutedCentroidLike + BuildFromArrayMap,
+    > IntoIonMobilityFrameSource<C, D> for ImzMLReaderType<fs::File, fs::File, C, D>
+{
+    type IonMobilityFrameSource<
+        CF: FeatureLike<mzpeaks::MZ, mzpeaks::IonMobility>,
+        DF: FeatureLike<mzpeaks::Mass, mzpeaks::IonMobility> + KnownCharge,
+    > = Generic3DIonMobilityFrameSource<C, D, Self, CF, DF>;
+
+    fn try_into_frame_source<
+        CF: FeatureLike<mzpeaks::MZ, mzpeaks::IonMobility>,
+        DF: FeatureLike<mzpeaks::Mass, mzpeaks::IonMobility> + KnownCharge,
+    >(
+        mut self,
+    ) -> Result<Self::IonMobilityFrameSource<CF, DF>, crate::io::IntoIonMobilityFrameSourceError>
+    {
+        if let Some(state) = self.has_ion_mobility() {
+            if matches!(state, HasIonMobility::Dimension) {
+                Ok(Self::IonMobilityFrameSource::new(self))
+            } else {
+                Err(crate::io::IntoIonMobilityFrameSourceError::ConversionNotPossible)
+            }
+        } else {
+            Err(crate::io::IntoIonMobilityFrameSourceError::NoIonMobilityFramesFound)
+        }
+    }
+}

@@ -839,7 +839,7 @@ impl<C: CentroidLike + From<CentroidPeak> + BuildFromArrayMap,
             #[cfg(feature="mzmlb")]
             MZReaderType::MzMLb(reader) => IMMZReaderType::MzMLb(Box::new(reader.try_into_frame_source()?)),
             #[cfg(feature = "imzml")]
-            MZReaderType::IMzML(_) => return Err(crate::io::IntoIonMobilityFrameSourceError::NoIonMobilityFramesFound),
+            MZReaderType::IMzML(reader) => IMMZReaderType::IMzML(reader.try_into_frame_source()?),
             #[cfg(feature="bruker_tdf")]
             MZReaderType::BrukerTDF(reader) => {
                 IMMZReaderType::BrukerTDF(reader.try_into_frame_source()?, PhantomData)
@@ -1259,6 +1259,8 @@ pub enum IMMZReaderType<
     MzMLb(Box<Generic3DIonMobilityFrameSource<CP, DP, MzMLbReaderType<CP, DP>, C, D>>),
     #[cfg(feature = "bruker_tdf")]
     BrukerTDF(TDFFrameReaderType<C, D>, PhantomData<(R, CP, DP)>),
+    #[cfg(feature = "imzml")]
+    IMzML(Generic3DIonMobilityFrameSource<CP, DP, ImzMLReaderType<fs::File, fs::File, CP, DP>, C, D>),
     Unknown(PhantomData<(R, C, D, CP, DP)>)
 }
 
@@ -1272,6 +1274,8 @@ macro_rules! immsfmt_dispatch {
             IMMZReaderType::MzMLb($r) => $e,
             #[cfg(feature = "bruker_tdf")]
             IMMZReaderType::BrukerTDF($r, _) => $e,
+            #[cfg(feature = "imzml")]
+            IMMZReaderType::IMzML($r) => $e,
             IMMZReaderType::Unknown(_) => todo!()
         }
     };
