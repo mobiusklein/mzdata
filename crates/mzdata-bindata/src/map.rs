@@ -212,25 +212,40 @@ impl BinaryArrayMap {
     pub fn search(&self, query: f64, error_tolerance: Tolerance) -> Option<usize> {
         if let Ok(mzs) = self.mzs() {
             let (lower, _upper) = error_tolerance.bounds(query);
-            match mzs[..].binary_search_by(|m| m.partial_cmp(&lower).unwrap()) {
-                Ok(i) => {
-                    let mut best_error = error_tolerance.call(query, mzs[i]).abs();
-                    let mut best_index = i;
-                    let mut index = i + 1;
-                    while index < mzs.len() {
-                        let error = error_tolerance.call(query, mzs[index]).abs();
-                        if error < best_error {
-                            best_index = index;
-                            best_error = error;
-                        }
-                        index += 1;
-                    }
-                    if best_error < error_tolerance.tol() {
-                        return Some(best_index);
-                    }
-                    None
+            let i = match mzs[..].binary_search_by(|m| m.total_cmp(&lower)) {
+                Ok(i) => i,
+                Err(i) => i,
+            };
+            if i >= mzs.len() {
+                return None
+            }
+            let mut best_error = error_tolerance.call(query, mzs[i]).abs();
+
+            let mut best_index = i;
+            let mut index = i + 1;
+            while index < mzs.len() {
+                let error = error_tolerance.call(query, mzs[index]).abs();
+                if error < best_error {
+                    best_index = index;
+                    best_error = error;
                 }
-                Err(_err) => None,
+                index += 1;
+            }
+
+            index = i;
+            while index > 0 {
+                index = index.saturating_sub(1);
+                let error = error_tolerance.call(query, mzs[index]).abs();
+                if error < best_error {
+                    best_index = index;
+                    best_error = error;
+                }
+            }
+
+            if best_error < error_tolerance.tol() {
+                Some(best_index)
+            } else {
+                None
             }
         } else {
             None
@@ -539,7 +554,7 @@ impl BinaryArrayMap {
             data_array
                 .decode_and_store()
                 .inspect_err(|e| log::error!("Failed to decode ion mobility array: {e}"))?;
-            data_array.store_as(BinaryDataArrayType::Float32)?;
+            data_array.store_as(BinaryDataArrayType::Float64)?;
             Ok((data_array.coerce_mut()?, array_type.clone()))
         } else {
             Err(ArrayRetrievalError::NotFound(ArrayType::IonMobilityArray))
@@ -1158,6 +1173,25 @@ mod test {
             map.get(&ArrayType::MZArray).unwrap().compression,
             BinaryCompressionType::Decoded
         );
+        Ok(())
+    }
+
+    #[test]
+    fn test_search() -> io::Result<()> {
+        let mut da = make_array_from_file()?;
+        da.decode_and_store()?;
+        let mut map = BinaryArrayMap::new();
+        map.add(da);
+
+        let values = map.mzs()?;
+
+        let query = values[values.len() / 2];
+        let i = map.search(query, Tolerance::Da(0.5));
+        assert_eq!(i, Some(values.len() / 2));
+
+        let i = map.search(query + 1e-4, Tolerance::Da(0.5));
+        assert_eq!(i, Some(values.len() / 2));
+
         Ok(())
     }
 
