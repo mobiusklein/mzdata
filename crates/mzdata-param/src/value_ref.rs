@@ -184,11 +184,6 @@ impl<'a> ValueRef<'a> {
         }
     }
 
-    /// Create a string [`ValueRef`]
-    pub const fn wrap(s: &'a str) -> Self {
-        Self::String(Cow::Borrowed(s))
-    }
-
     fn is_empty(&self) -> bool {
         matches!(self, Self::Empty)
     }
