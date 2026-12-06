@@ -38,6 +38,8 @@ use crate::spectrum::{
 };
 use crate::utils::neutral_mass;
 
+const COMMENT_PREFIXES: [char; 4] = ['#', ';', '!', '/'];
+
 #[derive(PartialEq, Debug)]
 pub enum MGFParserState {
     Start,
@@ -498,7 +500,7 @@ pub(crate) trait MGFLineParsing<
             true
         } else if line == "END IONS" {
             *self.state_mut() = MGFParserState::Between;
-            true
+            builder.is_empty()
         } else if line.contains('=') {
             let (key, value) = line.split_once('=').unwrap();
             let value = value.trim();
@@ -628,7 +630,9 @@ pub(crate) trait MGFLineParsing<
     }
 
     fn handle_start(&mut self, line: &str) -> bool {
-        if line.contains('=') {
+        if line.starts_with(COMMENT_PREFIXES) {
+            true
+        } else if line.contains('=') {
             match self.state() {
                 MGFParserState::Start => {
                     *self.state_mut() = MGFParserState::FileHeader;
@@ -641,6 +645,11 @@ pub(crate) trait MGFLineParsing<
             *self.state_mut() = MGFParserState::ScanHeaders;
             true
         } else {
+            let found: String = line.chars().take(40).collect();
+            self.set_error(MGFError::MalformedHeaderLine(format!(
+                "Expected a header, a comment or BEGIN IONS before the first spectrum, \
+                 found {found:?}"
+            )));
             false
         }
     }
@@ -707,6 +716,7 @@ impl<
             ..Default::default()
         };
         self._parse_into(&mut builder)
+            .inspect_err(|e| log::error!("An error occurred while reading MGF spectrum: {e}"))
             .ok()
             .and_then(|(_, started_spectrum)| {
                 let mut spec: Option<MultiLayerSpectrum<C, D>> =
