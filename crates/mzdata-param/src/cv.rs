@@ -1,13 +1,13 @@
 use std::{
     collections::{HashMap, HashSet, VecDeque},
-    fs, path,
+    fs, path
 };
 
 use super::*;
 
 use bincode::serde::Compat;
 use context_error::{BoxedError, CreateError, FullErrorContent, StaticErrorContent};
-use mzcv::{CVData, CVIndex, CVSource, CVStructure, HashBufReader};
+use mzcv::{CVData, CVIndex, CVStructure, CVSource, HashBufReader};
 use serde::{Deserialize, Serialize};
 use sha1::Digest;
 use std::sync::{Arc, OnceLock};
@@ -341,102 +341,40 @@ impl MSVocabulary {
     /// Get the immediate parents of this term
     ///
     /// This follows the `is_a` OBO relationship.
-    pub fn parents_of(curie: CURIE) -> Option<HashSet<Compat<CURIE>>> {
-        Self::get(curie).map(|v| v.parents.clone())
+    pub fn parents_of(curie: CURIE) -> Option<HashSet<CURIE>> {
+        Self::get(curie).map(|v| {
+            v.parents.iter().map(|c| c.0).collect()
+        })
     }
 
     /// Get all parents of this term, recursively querying the graph
     ///
     /// This follows the `is_a` OBO relationship.
-    pub fn parents_of_recursive(curie: CURIE) -> HashSet<Compat<CURIE>> {
+    pub fn parents_of_recursive(curie: CURIE) -> HashSet<CURIE> {
         let cv = Self::init();
-        let mut acc = HashSet::new();
-        let mut queue = VecDeque::from([Compat(curie)]);
-        while !queue.is_empty() {
-            let idx = queue.pop_front().unwrap();
-            if let Some(term) = cv.get_by_index(&idx.0) {
-                for p in term.parents.iter() {
-                    if acc.contains(p) {
-                        continue;
-                    }
-                    queue.push_back(p.clone());
-                }
-            }
-            acc.insert(idx);
-        }
-        acc.remove(&Compat(curie));
-        acc
+        cv.parents_of_recursive(curie)
     }
 
     /// Get the immediate children of this term
     ///
     /// This follows the `is_a` OBO relationship.
-    pub fn children_of(curie: CURIE) -> Option<&'static [Compat<CURIE>]> {
+    pub fn children_of(curie: CURIE) -> Option<&'static [CURIE]> {
         let cv = Self::init();
-        cv.data()
-            .child_map()
-            .get(&Compat(curie))
-            .map(|v| v.as_slice())
+        cv.children_of(curie)
     }
 
     /// Test if `child` is derived from `parent` along a transitive `is_a` relationship
     pub fn is_child_of(child: CURIE, parent: CURIE) -> bool {
         let cv = Self::init();
-
-        let child_term = match cv.get_by_index(&child) {
-            Some(t) => t,
-            None => {
-                return false;
-            }
-        };
-
-        let parent = Compat(parent);
-        if child_term.parents.contains(&parent) {
-            return true;
-        }
-
-        let mut seen = HashSet::new();
-        let mut queue = VecDeque::from_iter(child_term.parents().copied());
-
-        while !queue.is_empty() {
-            let index = queue.pop_front().unwrap();
-            seen.insert(index);
-            if let Some(term) = cv.get_by_index(&index) {
-                for of in term.parents() {
-                    if *of == parent.0 {
-                        return true;
-                    }
-                    if seen.contains(of) {
-                        continue;
-                    }
-                    queue.push_back(*of);
-                }
-            }
-        }
-        return false;
+        cv.is_child_of(child, parent)
     }
 
     /// Get all children of this term, recursively querying the graph
     ///
     /// This follows the `is_a` OBO relationship.
-    pub fn children_of_recursive(curie: CURIE) -> HashSet<Compat<CURIE>> {
+    pub fn children_of_recursive(curie: CURIE) -> HashSet<CURIE> {
         let cv = Self::init();
-        let mut acc = HashSet::new();
-        let mut queue = VecDeque::from([Compat(curie)]);
-        while !queue.is_empty() {
-            let idx = queue.pop_front().unwrap();
-            if let Some(children) = cv.data().child_map().get(&idx).map(|v| v.as_slice()) {
-                for p in children.iter() {
-                    if acc.contains(p) {
-                        continue;
-                    }
-                    queue.push_back(p.clone());
-                }
-            }
-            acc.insert(idx);
-        }
-        acc.remove(&Compat(curie));
-        acc
+        cv.children_of_recursive(curie)
     }
 }
 
@@ -581,6 +519,8 @@ where
         Self: 'a;
 }
 
+
+
 impl mzcv::CVSource for MSVocabulary {
     type Data = MSTerm;
 
@@ -680,7 +620,7 @@ pub trait CVTraversal<T: CVSource> {
     fn children_of(
         &self,
         curie: <T::Data as CVData>::Index,
-    ) -> Option<&'_ [Compat<<T::Data as CVData>::Index>]>;
+    ) -> Option<&'_ [<T::Data as CVData>::Index]>;
 
     /// Get the immediate parents of this term
     ///
@@ -688,7 +628,7 @@ pub trait CVTraversal<T: CVSource> {
     fn parents_of(
         &self,
         curie: <T::Data as CVData>::Index,
-    ) -> Option<HashSet<Compat<<T::Data as CVData>::Index>>>;
+    ) -> Option<HashSet<<T::Data as CVData>::Index>>;
 
     /// Get all parents of this term, recursively querying the graph
     ///
@@ -696,23 +636,23 @@ pub trait CVTraversal<T: CVSource> {
     fn parents_of_recursive(
         &self,
         curie: <T::Data as CVData>::Index,
-    ) -> HashSet<Compat<<T::Data as CVData>::Index>> {
-        let mut acc: HashSet<Compat<<<T as CVSource>::Data as CVData>::Index>> = HashSet::new();
-        let mut queue = VecDeque::from([Compat(curie.clone())]);
+    ) -> HashSet<<T::Data as CVData>::Index> {
+        let mut acc: HashSet<<<T as CVSource>::Data as CVData>::Index> = HashSet::new();
+        let mut queue = VecDeque::from([curie.clone()]);
         while !queue.is_empty() {
             let idx = queue.pop_front().unwrap();
-            if let Some(term) = self.get_by_index(idx.0.clone()) {
+            if let Some(term) = self.get_by_index(idx.clone()) {
                 for p in term.parents() {
                     let p = Compat(p.clone());
-                    if acc.contains(&p) {
+                    if acc.contains(&p.0) {
                         continue;
                     }
-                    queue.push_back(p);
+                    queue.push_back(p.0);
                 }
             }
             acc.insert(idx);
         }
-        acc.remove(&Compat(curie));
+        acc.remove(&curie);
         acc
     }
 
@@ -722,23 +662,24 @@ pub trait CVTraversal<T: CVSource> {
     fn children_of_recursive(
         &self,
         curie: <T::Data as CVData>::Index,
-    ) -> HashSet<Compat<<T::Data as CVData>::Index>> {
+    ) -> HashSet<<T::Data as CVData>::Index> {
         let cv = self;
         let mut acc = HashSet::new();
-        let mut queue = VecDeque::from([Compat(curie.clone())]);
+        let mut queue = VecDeque::from([curie.clone()]);
         while !queue.is_empty() {
             let idx = queue.pop_front().unwrap();
+            let idx = Compat(idx);
             if let Some(children) = cv.child_map().get(&idx).map(|v| v.as_slice()) {
                 for p in children.iter() {
-                    if acc.contains(p) {
+                    if acc.contains(&p.0) {
                         continue;
                     }
-                    queue.push_back(p.clone());
+                    queue.push_back(p.0.clone());
                 }
             }
-            acc.insert(idx);
+            acc.insert(idx.0);
         }
-        acc.remove(&Compat(curie));
+        acc.remove(&curie);
         acc
     }
 
@@ -794,18 +735,22 @@ impl CVTraversal<MSVocabulary> for CVIndex<MSVocabulary> {
     fn children_of(
         &self,
         curie: CURIE,
-    ) -> Option<&'_ [Compat<<<MSVocabulary as CVSource>::Data as CVData>::Index>]> {
+    ) -> Option<&'_ [<<MSVocabulary as CVSource>::Data as CVData>::Index]> {
         let state = self.data();
-        state.child_map().get(&Compat(curie)).map(|v| &**v)
+        state.child_map().get(&Compat(curie)).map(|v| &**v).map(|v| {
+            unsafe {
+                v.align_to().1
+            }
+        })
     }
 
     fn parents_of(
         &self,
         curie: CURIE,
-    ) -> Option<HashSet<Compat<<<MSVocabulary as CVSource>::Data as CVData>::Index>>> {
+    ) -> Option<HashSet<<<MSVocabulary as CVSource>::Data as CVData>::Index>> {
         self.get_by_index(&curie)
             .as_ref()
-            .map(|v| v.parents.clone())
+            .map(|v| v.parents.iter().map(|v| v.0).collect())
     }
 
     fn get_by_index(
