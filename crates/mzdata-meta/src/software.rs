@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use crate::params::{ControlledVocabulary, ParamList, Param};
-use crate::impl_param_described;
+use crate::{impl_param_described, FindTerm};
 
 /// A piece of software that was associated with the acquisition, transformation or otherwise
 /// processing of mass spectrometry data.
@@ -53,13 +53,41 @@ impl From<u8> for SoftwareType {
     }
 }
 
+impl FindTerm for Software {}
+
 impl Software {
+    /// Create a [`Software`] instance
     pub fn new(id: String, version: String, params: ParamList) -> Self {
         Self {
             id,
             version,
             params,
         }
+    }
+
+    /// Create a custom software [`Software`] instance
+    pub fn custom(id: impl Into<String>, name: &str, version: impl Into<String>) -> Self {
+        let name = custom_software_name(name);
+        Self::new(id.into(), version.into(), vec![name])
+    }
+
+    /// Get the name of the software, either through the term's name, or its value when it is custom software
+    pub fn name(&self) -> Option<String> {
+        self.params.iter().flat_map(|v| {
+            if let Some(curie) = v.curie() {
+                if let Some(term) = SoftwareTerm::from_curie(&curie) {
+                    if term.curie() == crate::curie!(MS:1000799) {
+                        Some(v.value.to_string())
+                    } else {
+                        Some(term.name().to_string())
+                    }
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        }).next()
     }
 
     /// Find the term defining the software
@@ -89,6 +117,10 @@ impl Software {
     /// Is this software for data acquisition?
     pub fn is_acquisition(&self) -> bool {
         self.find_software_term().map(|s| s.flags().is_acquisition()).unwrap_or(false)
+    }
+
+    pub fn software_type(&self) -> SoftwareType {
+        self.find_software_term().map(|v| v.flags()).unwrap_or(SoftwareType::empty())
     }
 
     /// Find a unique identifier from an iterator over software IDs

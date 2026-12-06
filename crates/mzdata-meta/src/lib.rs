@@ -39,9 +39,31 @@ pub use activation::{DissociationEnergy, DissociationEnergyTerm, DissociationMet
 pub use run::MassSpectrometryRun;
 pub use sample::Sample;
 pub use scan_settings::ScanSettings;
-pub use traits::{FileMetadataConfig, MSDataFileMetadata};
+pub use traits::{FileMetadataConfig, FileMetadataConfigBuilder, MSDataFileMetadata};
 
-use crate::params::{ParamValueParseError, Value, ValueRef};
+use crate::params::{ParamValueParseError, Value, ValueRef, CURIE, ParamDescribed};
+
+
+/// Convert a [`Param`] into a CV term mapping `enum`
+pub trait CvMapped : Sized {
+    fn from_curie(id: CURIE) -> Option<Self>;
+
+    fn from_param(param: &crate::params::Param) -> Option<Self> {
+        param.curie().and_then(Self::from_curie)
+    }
+
+    fn parents(&self) -> Vec<Self>;
+}
+
+ pub trait FindTerm: ParamDescribed {
+    fn find_term<T: CvMapped>(&self) -> Option<T> {
+        self.params().iter().flat_map(|v| T::from_param(v)).next()
+    }
+
+    fn find_terms<T: CvMapped>(&self) -> impl Iterator<Item = T> {
+        self.params().iter().flat_map(|v| T::from_param(v))
+    }
+}
 
 #[macro_export]
 macro_rules! cvmap {
@@ -180,6 +202,16 @@ macro_rules! cvmap {
             pub fn is_parent_of(&self, curie: $crate::params::CURIE) -> bool {
                 let self_curie = $crate::params::CURIE::new(self.controlled_vocabulary(), self.accession());
                 $crate::params::MSVocabulary::is_child_of(curie, self_curie)
+            }
+        }
+
+        impl $crate::CvMapped for $enum_name {
+            fn from_curie(id: $crate::params::CURIE) -> Option<Self> {
+                Self::from_curie(&id)
+            }
+
+            fn parents(&self) -> Vec<Self> {
+                self.parents()
             }
         }
 

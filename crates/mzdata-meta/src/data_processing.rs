@@ -1,7 +1,9 @@
 #![allow(unused)]
 use std::fmt::Display;
 
-use crate::impl_param_described;
+use mzdata_param::ParamLike;
+
+use crate::{impl_param_described, FindTerm};
 use crate::params::{ControlledVocabulary, Param, ParamCow, ParamList};
 
 use super::Software;
@@ -18,6 +20,30 @@ pub struct ProcessingMethod {
     pub software_reference: String,
     /// Controlled vocabulary and user parameters
     pub params: ParamList,
+}
+
+impl FindTerm for ProcessingMethod {}
+
+impl ProcessingMethod {
+    pub fn new(order: i8, software_reference: String, params: ParamList) -> Self {
+        Self { order, software_reference, params }
+    }
+
+    pub fn actions(&self) -> impl Iterator<Item = DataTransformationAction> + '_ {
+        self.params.iter().flat_map(|v| {
+            if let Some(acc) = v.accession && v.controlled_vocabulary() == Some(ControlledVocabulary::MS) {
+                if let Some(act) = DataProcessingAction::from_accession(acc) {
+                    Some(DataTransformationAction::DataProcessingAction(act))
+                } else if let Some(act) = FormatConversion::from_accession(acc) {
+                    Some(DataTransformationAction::FormatConversion(act))
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        })
+    }
 }
 
 /// Describe a complete data processing method, a series of [`ProcessingMethod`] transformations

@@ -1,7 +1,10 @@
 use std::fmt::Display;
+use std::borrow::Cow;
 
-use crate::impl_param_described;
-use crate::params::{ParamCow, ParamLike, ParamList};
+use mzdata_param::ValueRef;
+
+use crate::params::{ParamCow, ParamList, ParamDescribed, ParamLike};
+use crate::{FindTerm, impl_param_described};
 
 /// A distinguishing tag describing the part of an instrument a [`Component`] refers to
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -39,116 +42,55 @@ pub struct Component {
     pub params: ParamList,
 }
 
+impl FindTerm for Component {}
+
 impl Component {
+    pub fn new(component_type: ComponentType, order: u8, params: ParamList) -> Self {
+        Self { component_type, order, params }
+    }
+
     /// Find the first [`MassAnalyzerTerm`] in this component, if it exists.
     pub fn mass_analyzer(&self) -> Option<MassAnalyzerTerm> {
-        self.params
-            .iter()
-            .filter(|p| p.is_ms())
-            .flat_map(|p| {
-                if let Some(u) = p.accession {
-                    MassAnalyzerTerm::from_accession(u)
-                } else {
-                    None
-                }
-            })
-            .next()
+        self.find_term::<MassAnalyzerTerm>()
     }
 
     /// Find the first [`DetectorTypeTerm`] in this component, if it exists.
     pub fn detector(&self) -> Option<DetectorTypeTerm> {
-        self.params
-            .iter()
-            .filter(|p| p.is_ms())
-            .flat_map(|p| {
-                if let Some(u) = p.accession {
-                    DetectorTypeTerm::from_accession(u)
-                } else {
-                    None
-                }
-            })
-            .next()
+        self.find_term::<DetectorTypeTerm>()
     }
 
     /// Find the first [`IonizationTypeTerm`] in this component, if it exists.
     pub fn ionization_type(&self) -> Option<IonizationTypeTerm> {
-        self.params
-            .iter()
-            .filter(|p| p.is_ms())
-            .flat_map(|p| {
-                if let Some(u) = p.accession {
-                    IonizationTypeTerm::from_accession(u)
-                } else {
-                    None
-                }
-            })
-            .next()
+        self.find_term::<IonizationTypeTerm>()
+    }
+
+    /// Find the first [`InletTypeTerm`] in this component, if it exists.
+    ///
+    /// This is usually tied to [`ComponentType::IonSource`] with an [`IonizationTypeTerm`].
+    pub fn inlet_type(&self) -> Option<InletTypeTerm> {
+        self.find_term::<InletTypeTerm>()
     }
 
     /// Search for the name of this component based upon the first appropriate term given [`Self::component_type`].
     pub fn name(&self) -> Option<&str> {
-        let it = self.params.iter().filter(|p| p.is_ms());
         match self.component_type {
-            ComponentType::Analyzer => it
-                .flat_map(|p| {
-                    p.accession
-                        .and_then(|u| MassAnalyzerTerm::from_accession(u))
-                        .map(|u| u.name())
-                })
-                .next(),
-            ComponentType::IonSource => it
-                .flat_map(|p| {
-                    p.accession
-                        .and_then(|u| IonizationTypeTerm::from_accession(u))
-                        .map(|u| u.name())
-                })
-                .next(),
-            ComponentType::Detector => it
-                .flat_map(|p| {
-                    p.accession
-                        .and_then(|u| DetectorTypeTerm::from_accession(u))
-                        .map(|u| u.name())
-                })
-                .next(),
+            ComponentType::Analyzer => self.mass_analyzer().map(|v| v.name()),
+            ComponentType::IonSource => self.ionization_type().map(|v| v.name()),
+            ComponentType::Detector => self.detector().map(|v| v.name()),
             ComponentType::Unknown => None,
         }
     }
 
     pub fn parent_types(&self) -> Vec<ParamCow<'static>> {
+        macro_rules! parents_of {
+            ($e:expr) => {
+                $e.map(|t| t.parents().into_iter().map(|t| t.to_param()).collect()).unwrap_or_default()
+            };
+        }
         match self.component_type {
-            ComponentType::Analyzer => self
-                .params
-                .iter()
-                .flat_map(|p| {
-                    p.accession.and_then(|u| {
-                        MassAnalyzerTerm::from_accession(u)
-                            .map(|t| t.parents().into_iter().map(|t| t.to_param()).collect())
-                    })
-                })
-                .next()
-                .unwrap_or_default(),
-            ComponentType::IonSource => self
-                .params
-                .iter()
-                .flat_map(|p| {
-                    p.accession.and_then(|u| {
-                        IonizationTypeTerm::from_accession(u)
-                            .map(|t| t.parents().into_iter().map(|t| t.to_param()).collect())
-                    })
-                })
-                .next()
-                .unwrap_or_default(),
-            ComponentType::Detector => self
-                .params
-                .iter()
-                .flat_map(|p| {
-                    p.accession.and_then(|u| {
-                        DetectorTypeTerm::from_accession(u)
-                            .map(|t| t.parents().into_iter().map(|t| t.to_param()).collect())
-                    })
-                })
-                .next()
-                .unwrap_or_default(),
+            ComponentType::Analyzer => parents_of!(self.mass_analyzer()),
+            ComponentType::IonSource => parents_of!(self.ionization_type()),
+            ComponentType::Detector => parents_of!(self.detector()),
             ComponentType::Unknown => vec![],
         }
     }
@@ -168,6 +110,8 @@ pub struct InstrumentConfiguration {
     pub id: u32,
     /// A reference to the scan settings that governed this configuration, if any.
     pub scan_settings_reference: Option<String>,
+    /// The original name of the instrument configuration, if present
+    pub name: Option<String>,
 }
 
 impl InstrumentConfiguration {
@@ -184,6 +128,7 @@ impl InstrumentConfiguration {
             software_reference,
             id,
             scan_settings_reference,
+            name: None,
         }
     }
 
@@ -210,7 +155,7 @@ impl InstrumentConfiguration {
     /// Add a new [`Component`] to the end of the list, setting the [`Component::order`] field
     /// accordingly.
     pub fn push(&mut self, mut value: Component) {
-        let n = self.len();
+        let n = self.iter().map(|v| v.order).max().unwrap_or_default() + 1;
         value.order = n as u8;
         self.components.push(value)
     }
@@ -218,6 +163,10 @@ impl InstrumentConfiguration {
     /// Returns an iterator over the [`Component`] slice.
     pub fn iter(&self) -> std::slice::Iter<'_, Component> {
         self.components.iter()
+    }
+
+    pub fn iter_mut(&mut self) -> std::slice::IterMut<'_, Component> {
+        self.components.iter_mut()
     }
 
     /// Returns a reference to the last element of the [`Component`] slice, or None if it is empty.
@@ -229,6 +178,21 @@ impl InstrumentConfiguration {
     pub fn last_mut(&mut self) -> Option<&mut Component> {
         self.components.last_mut()
     }
+
+    pub fn mass_analyzers(&self) -> impl Iterator<Item = &'_ Component> +'_ {
+        self.components.iter().filter(|v| v.mass_analyzer().is_some())
+    }
+
+    pub fn detectors(&self) -> impl Iterator<Item = &'_ Component> +'_ {
+        self.components.iter().filter(|v| v.detector().is_some())
+    }
+
+    pub fn ionization_types(&self) -> impl Iterator<Item = &'_ Component> +'_ {
+        self.components.iter().filter(|v| v.ionization_type().is_some())
+    }
+
+    crate::params::find_param_method!(serial_number, &crate::curie!(MS:1000529), "The serial number of the instrument");
+    crate::params::find_param_method!(customization_description, &crate::curie!(MS:1000032), |v| { if let ValueRef::String(ref s) = v.value() { s.clone() } else { Cow::Owned(v.value().to_string()) } }, Option<Cow<'_, str>>, "The description of customization of the instrument");
 }
 
 impl_param_described!(InstrumentConfiguration, Component);

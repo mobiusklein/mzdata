@@ -1,5 +1,6 @@
 use regex::{self, Regex};
 
+use crate::{CvMapped, FindTerm};
 use crate::impl_param_described;
 // use crate::io::infer_format;
 use crate::params::{
@@ -28,15 +29,29 @@ pub struct SourceFile {
     pub params: ParamList,
 }
 
+impl FindTerm for SourceFile {}
+
 impl SourceFile {
+    pub fn new(id: impl Into<String>, name: impl Into<String>, location: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            location: location.into(),
+            .. Default::default()
+        }
+    }
+
     /// Convert [`SourceFile::id_format`] into a [`NativeSpectrumIDFormat`] carrying its own
     /// parser machinery, if such a term mapping exists
     pub fn native_id_format(&self) -> Option<NativeSpectrumIDFormat> {
         self.id_format
             .as_ref()
-            .and_then(|p| p.curie())
-            .and_then(|p| NativeSpectrumIdentifierFormatTerm::from_curie(&p))
+            .and_then(|p| <NativeSpectrumIdentifierFormatTerm as CvMapped>::from_param(p))
             .map(|t| t.build())
+    }
+
+    pub fn file_format_term(&self) -> Option<MassSpectrometerFileFormatTerm> {
+        self.file_format.as_ref().and_then(|v| <MassSpectrometerFileFormatTerm as CvMapped>::from_param(v))
     }
 }
 
