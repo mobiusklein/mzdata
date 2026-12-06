@@ -74,9 +74,7 @@ impl TryFrom<u8> for ControlledVocabulary {
             9 => Ok(Self::PRIDE),
             #[cfg(feature = "imzml")]
             10 => Ok(Self::IMS),
-            _ => {
-                Err(ControlledVocabularyResolutionError::UnknownControlledVocabularyCode(value))
-            }
+            _ => Err(ControlledVocabularyResolutionError::UnknownControlledVocabularyCode(value))
         }
     }
 }
@@ -265,6 +263,9 @@ impl FromStr for ControlledVocabulary {
             EFO_CV => Ok(Self::EFO),
             OBI_CV => Ok(Self::OBI),
             BFO_CV => Ok(Self::BFO),
+            BTO_CV => Ok(Self::BTO),
+            NCIT_CV => Ok(Self::NCIT),
+            PRIDE_CV => Ok(Self::PRIDE),
             HANCESTRO_CV => Ok(Self::HANCESTRO),
             #[cfg(feature = "imzml")]
             IMS_CV => Ok(Self::IMS),
@@ -448,15 +449,21 @@ impl FromStr for CURIE {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let mut tokens = s.split(':');
-        let cv = tokens
+        let cv_ = tokens
             .next()
             .ok_or(CURIEParsingError::MissingNamespaceSeparator)?;
         let accession = tokens.next();
         if accession.is_none() {
             Err(CURIEParsingError::MissingNamespaceSeparator)
         } else {
-            let cv: ControlledVocabulary = cv.parse::<ControlledVocabulary>()?;
-
+            let cv: ControlledVocabulary = cv_.parse::<ControlledVocabulary>()?;
+            if matches!(cv, ControlledVocabulary::Unknown) {
+                return Err(
+                    CURIEParsingError::UnknownControlledVocabulary(
+                        ControlledVocabularyResolutionError::UnknownControlledVocabulary(cv_.to_string())
+                    )
+                )
+            }
             let accession = accession.unwrap().parse()?;
             Ok(CURIE::new(cv, accession))
         }
