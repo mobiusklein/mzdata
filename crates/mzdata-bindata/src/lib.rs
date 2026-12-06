@@ -82,4 +82,5 @@ pub use traits::{ByteArrayView, ByteArrayViewMut};
 
 pub use conversion::{
     ArraysAvailable, BuildArrayMap3DFrom, BuildArrayMapFrom, BuildFromArrayMap, BuildFromArrayMap3D,
+    feature_identifier_count,
 };

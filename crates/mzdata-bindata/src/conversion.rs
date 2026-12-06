@@ -1,4 +1,4 @@
-use std::{collections::HashSet, convert::TryInto, mem};
+use std::{convert::TryInto, mem};
 
 use mzpeaks::{
     CentroidLike, CentroidPeak, CoordinateLike, DeconvolutedPeak, DeconvolutedPeakSet, IonMobility,
@@ -292,35 +292,52 @@ pub trait BuildFromArrayMap3D: BuildFromArrayMap {
 
     /// A pre-emptive check for the presence of the required arrays, particularly
     /// across all ion mobility points.
+    ///
+    /// Ion mobility arrays are not required to be present in each layer since the
+    /// ion mobility dimension is stored separately.
+    ///
+    /// Returns [`ArraysAvailable::Ok`] if any non-empty layer has all of the required
+    /// arrays. Otherwise, returns [`ArraysAvailable::MissingArrays`] listing every
+    /// required array that is absent from at least one non-empty layer, in the order
+    /// given by [`BuildFromArrayMap::arrays_required`]. If there are no non-empty layers,
+    /// all required arrays are listed.
     fn has_arrays_3d_for(arrays: &BinaryArrayMap3D) -> ArraysAvailable {
         if let Some(arrays_required) = Self::arrays_required() {
             let arrays_required: Vec<_> = arrays_required
                 .into_iter()
                 .filter(|a| !a.is_ion_mobility())
                 .collect();
-            let mut arrays_not_seen: HashSet<_> = arrays_required.iter().cloned().collect();
-            let mut missing = Vec::new();
+            let mut missing_from_any_layer = vec![false; arrays_required.len()];
+            let mut saw_layer = false;
             for (_, arr) in arrays.iter() {
                 if arr.is_empty() {
                     continue;
                 }
-                missing.clear();
-                for array_type in arrays_required.iter() {
-                    if arr.has_array(array_type) {
-                        arrays_not_seen.remove(array_type);
-                    } else {
-                        missing.push(array_type);
+                saw_layer = true;
+                let mut layer_complete = true;
+                for (array_type, missing) in arrays_required
+                    .iter()
+                    .zip(missing_from_any_layer.iter_mut())
+                {
+                    if !arr.has_array(array_type) {
+                        *missing = true;
+                        layer_complete = false;
                     }
                 }
-                if missing.is_empty() {
+                if layer_complete {
                     return ArraysAvailable::Ok;
                 }
             }
-            if arrays_not_seen.is_empty() {
-                ArraysAvailable::Unknown
-            } else {
-                ArraysAvailable::MissingArrays(arrays_not_seen.into_iter().collect())
+            if !saw_layer {
+                return ArraysAvailable::MissingArrays(arrays_required);
             }
+            ArraysAvailable::MissingArrays(
+                arrays_required
+                    .into_iter()
+                    .zip(missing_from_any_layer)
+                    .filter_map(|(array_type, missing)| missing.then_some(array_type))
+                    .collect(),
+            )
         } else {
             ArraysAvailable::Unknown
         }
@@ -442,7 +459,7 @@ impl BuildArrayMapFrom for DeconvolutedPeak {
         arrays
     }
 
-    /// [`CentroidPeak`] produces [`ArrayType::MZArray`], [`ArrayType::IntensityArray`]
+    /// [`DeconvolutedPeak`] produces [`ArrayType::MZArray`], [`ArrayType::IntensityArray`]
     /// and [`ArrayType::ChargeArray`]
     fn arrays_included(&self) -> Option<Vec<ArrayType>> {
         Some(vec![
@@ -478,6 +495,16 @@ impl BuildFromArrayMap for DeconvolutedPeak {
         }
 
         Ok(peaks)
+    }
+
+    /// [`DeconvolutedPeak`] requires [`ArrayType::MZArray`], [`ArrayType::IntensityArray`]
+    /// and [`ArrayType::ChargeArray`]
+    fn arrays_required() -> Option<Vec<ArrayType>> {
+        Some(vec![
+            ArrayType::MZArray,
+            ArrayType::IntensityArray,
+            ArrayType::ChargeArray,
+        ])
     }
 }
 
@@ -552,12 +579,12 @@ impl BuildArrayMapFrom for Feature<MZ, IonMobility> {
         });
 
         for (mz, im, inten, key) in acc.iter() {
-            mz_array.data.extend_from_slice(&mz.to_le_bytes());
-            intensity_array.data.extend_from_slice(&inten.to_le_bytes());
-            ion_mobility_array.data.extend_from_slice(&im.to_le_bytes());
+            mz_array.extend_raw(&mz.to_le_bytes()).unwrap();
+            intensity_array.extend_raw(&inten.to_le_bytes()).unwrap();
+            ion_mobility_array.extend_raw(&im.to_le_bytes()).unwrap();
             marker_array
-                .data
-                .extend_from_slice(&(*key as i32).to_le_bytes());
+                .extend_raw(&(*key as i32).to_le_bytes())
+                .unwrap();
         }
 
         arrays.add(mz_array);
@@ -602,7 +629,11 @@ impl BuildFromArrayMap for Feature<MZ, IonMobility> {
             .ok_or(ArrayRetrievalError::NotFound(array_key))?
             .to_i32()?;
 
-        let n = marker_array.iter().map(|i| *i as usize).max();
+        let n = marker_array
+            .iter()
+            .map(|i| *i as usize)
+            .max()
+            .map(|v| v + 1);
 
         let mut features = if let Some(n) = n {
             let mut features = Vec::with_capacity(n);
@@ -706,11 +737,11 @@ impl BuildArrayMapFrom for ChargedFeature<Mass, IonMobility> {
         });
 
         for (mz, im, inten, charge, key) in acc.iter() {
-            mz_array.data.extend(mz.to_le_bytes());
-            intensity_array.data.extend(inten.to_le_bytes());
-            ion_mobility_array.data.extend(im.to_le_bytes());
-            charge_array.data.extend(charge.to_le_bytes());
-            marker_array.data.extend((*key as i32).to_le_bytes());
+            mz_array.push(*mz).unwrap();
+            intensity_array.push(*inten).unwrap();
+            ion_mobility_array.push(*im).unwrap();
+            charge_array.push(*charge).unwrap();
+            marker_array.push(*key as i32).unwrap();
         }
 
         arrays.add(mz_array);
@@ -764,7 +795,11 @@ impl BuildFromArrayMap for ChargedFeature<Mass, IonMobility> {
             .ok_or(ArrayRetrievalError::NotFound(array_key))?
             .to_i32()?;
 
-        let n = marker_array.iter().map(|i| *i as usize).max();
+        let n = marker_array
+            .iter()
+            .map(|i| *i as usize)
+            .max()
+            .map(|v| v + 1);
 
         let mut features = if let Some(n) = n {
             let mut features = Vec::with_capacity(n);
@@ -794,25 +829,38 @@ impl BuildFromArrayMap for ChargedFeature<Mass, IonMobility> {
 /// [`Feature`] uses the default [`BuildArrayMap3DFrom`] implementation.
 impl BuildArrayMap3DFrom for Feature<MZ, IonMobility> {}
 
+/// Get the expected number of features and the number of rows that had values from
+/// a feature identifier array
+pub fn feature_identifier_count(
+    arrays: &BinaryArrayMap3D,
+    key: &ArrayType,
+) -> Result<(usize, i32), ArrayRetrievalError> {
+    let mut n: usize = 0;
+    let mut had_values = 0;
+    for (_, arr) in arrays.iter() {
+        if arr.is_empty() {
+            continue;
+        }
+        if let Some(arr) = arr.get(&key) {
+            if let Some(i) = arr.iter_i32()?.map(|i| i as usize).max() {
+                n = n.max(i);
+                had_values += 1;
+            }
+        }
+    }
+    if had_values > 0 {
+        n += 1;
+    }
+    Ok((n, had_values))
+}
+
 impl BuildFromArrayMap3D for Feature<MZ, IonMobility> {
     fn try_from_arrays_3d(arrays: &BinaryArrayMap3D) -> Result<Vec<Self>, ArrayRetrievalError> {
         let key = ArrayType::nonstandard("feature identifier array");
-        let mut n: usize = 0;
-        for (_, arr) in arrays.iter() {
-            if arr.is_empty() {
-                continue;
-            }
-            if let Some(arr) = arr.get(&key) {
-                if let Some(i) = arr.iter_i32()?.map(|i| i as usize).max() {
-                    n = n.max(i);
-                }
-            }
-        }
-
-        if n == 0 {
+        let (n, had_values) = feature_identifier_count(arrays, &key)?;
+        if had_values == 0 {
             return Ok(Vec::new());
         }
-        n += 1;
         let mut index = Vec::with_capacity(n);
         index.resize(n, Feature::default());
 
@@ -847,22 +895,10 @@ impl BuildArrayMap3DFrom for ChargedFeature<Mass, IonMobility> {}
 impl BuildFromArrayMap3D for ChargedFeature<Mass, IonMobility> {
     fn try_from_arrays_3d(arrays: &BinaryArrayMap3D) -> Result<Vec<Self>, ArrayRetrievalError> {
         let key = ArrayType::nonstandard("feature identifier array");
-        let mut n: usize = 0;
-        for (_, arr) in arrays.iter() {
-            if arr.is_empty() {
-                continue;
-            }
-            if let Some(arr) = arr.get(&key) {
-                if let Some(i) = arr.iter_i32()?.map(|i| i as usize).max() {
-                    n = n.max(i);
-                }
-            }
-        }
-
-        if n == 0 {
+        let (n, had_values) = feature_identifier_count(arrays, &key)?;
+        if had_values == 0 {
             return Ok(Vec::new());
         }
-        n += 1;
         let mut index = Vec::with_capacity(n);
         index.resize(n, ChargedFeature::default());
 
@@ -885,7 +921,7 @@ impl BuildFromArrayMap3D for ChargedFeature<Mass, IonMobility> {
                 .zip(charge_array.iter().zip(marker_array.iter()))
             {
                 let f = &mut index[(*key_i) as usize];
-                f.push_raw(*mz, im, *inten);
+                f.push_raw(neutral_mass(*mz, *charge), im, *inten);
                 f.charge = *charge;
             }
         }
@@ -929,20 +965,13 @@ impl BuildArrayMapFrom for IonMobilityAwareCentroidPeak {
             source.len() * BinaryDataArrayType::Float64.size_of(),
         );
 
-        for p in source.iter() {
-            let mz: f64 = p.mz();
-            let inten: f32 = p.intensity();
-            let im = p.ion_mobility();
-
-            let raw_bytes: [u8; mem::size_of::<f64>()] = mz.to_le_bytes();
-            mz_array.data.extend_from_slice(&raw_bytes);
-
-            let raw_bytes: [u8; mem::size_of::<f32>()] = inten.to_le_bytes();
-            intensity_array.data.extend_from_slice(&raw_bytes);
-
-            let raw_bytes: [u8; mem::size_of::<f64>()] = im.to_le_bytes();
-            im_array.data.extend_from_slice(&raw_bytes);
-        }
+        mz_array.extend_iter(source.iter().map(|p| p.mz())).unwrap();
+        intensity_array
+            .extend_iter(source.iter().map(|p| p.intensity()))
+            .unwrap();
+        im_array
+            .extend_iter(source.iter().map(|p| p.ion_mobility))
+            .unwrap();
 
         arrays.add(mz_array);
         arrays.add(intensity_array);
@@ -978,7 +1007,7 @@ impl BuildFromArrayMap for IonMobilityAwareCentroidPeak {
         Some(vec![
             ArrayType::MZArray,
             ArrayType::IntensityArray,
-            ArrayType::IonMobilityArray,
+            ArrayType::MeanIonMobilityArray,
         ])
     }
 }
@@ -1023,18 +1052,14 @@ impl BuildArrayMapFrom for IonMobilityAwareDeconvolutedPeak {
             source.len() * BinaryDataArrayType::Float64.size_of(),
         );
 
-        for p in source.iter() {
-            let mz: f64 = p.mz();
-            let inten: f32 = p.intensity();
-            let im = p.ion_mobility();
-
-            mz_array.data.extend_from_slice(&mz.to_le_bytes());
-            intensity_array.data.extend_from_slice(&inten.to_le_bytes());
-            im_array.data.extend_from_slice(&im.to_le_bytes());
-            charge_array
-                .data
-                .extend_from_slice(&p.charge().to_le_bytes());
-        }
+        mz_array.extend_iter(source.iter().map(|p| p.mz())).unwrap();
+        intensity_array
+            .extend_iter(source.iter().map(|p| p.intensity()))
+            .unwrap();
+        im_array.extend_iter(source.iter().map(|p| p.ion_mobility)).unwrap();
+        charge_array
+            .extend_iter(source.iter().map(|p| p.charge))
+            .unwrap();
 
         arrays.add(mz_array);
         arrays.add(intensity_array);
@@ -1079,7 +1104,7 @@ impl BuildFromArrayMap for IonMobilityAwareDeconvolutedPeak {
             ArrayType::MZArray,
             ArrayType::IntensityArray,
             ArrayType::ChargeArray,
-            ArrayType::IonMobilityArray,
+            ArrayType::MeanIonMobilityArray,
         ])
     }
 }
@@ -1139,7 +1164,8 @@ impl BuildArrayMapFrom for mzsignal::FittedPeak {
 /// [`mzsignal::FittedPeak`] implements [`BuildFromArrayMap`], which will
 /// use [`ArrayType::MZArray`], [`ArrayType::IntensityArray`], and
 /// look for [`ArrayType::SignalToNoiseArray`] but will default to 0.0 if it
-/// is absent. All other properties are forced to 0.0.
+/// is absent. The index is the position in the arrays. All other properties
+/// are forced to 0.0.
 impl BuildFromArrayMap for mzsignal::FittedPeak {
     fn arrays_required() -> Option<Vec<ArrayType>> {
         CentroidPeak::arrays_required()
@@ -1159,7 +1185,7 @@ impl BuildFromArrayMap for mzsignal::FittedPeak {
             out.push(mzsignal::FittedPeak::new(
                 mz,
                 inten,
-                0,
+                i as u32,
                 snrs.as_ref()
                     .and_then(|v| v.get(i).copied())
                     .unwrap_or_default(),
@@ -1167,5 +1193,800 @@ impl BuildFromArrayMap for mzsignal::FittedPeak {
             ))
         }
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FEATURE_ID: &str = "feature identifier array";
+
+    fn assert_close(a: f64, b: f64, tol: f64) {
+        assert!((a - b).abs() <= tol, "{a} != {b} within {tol}");
+    }
+
+    fn centroids() -> Vec<CentroidPeak> {
+        vec![
+            CentroidPeak::new(100.5, 300.0, 0),
+            CentroidPeak::new(200.25, 1200.0, 1),
+            CentroidPeak::new(350.125, 50.0, 2),
+        ]
+    }
+
+    fn deconvoluted() -> Vec<DeconvolutedPeak> {
+        vec![
+            DeconvolutedPeak::new(998.5, 500.0, 1, 0),
+            DeconvolutedPeak::new(1500.75, 250.0, 2, 1),
+            DeconvolutedPeak::new(2400.0, 75.0, 3, 2),
+        ]
+    }
+
+    /// Two features that share the ion mobility value 0.9 so that the
+    /// stacked layout has a layer with points from more than one feature.
+    fn im_features() -> Vec<Feature<MZ, IonMobility>> {
+        vec![
+            Feature::new(
+                vec![500.0, 500.01, 500.02],
+                vec![0.8, 0.9, 1.0],
+                vec![10.0, 20.0, 15.0],
+            ),
+            Feature::new(vec![700.0, 700.01], vec![0.85, 0.9], vec![5.0, 8.0]),
+        ]
+    }
+
+    fn charged_im_features() -> Vec<ChargedFeature<Mass, IonMobility>> {
+        vec![
+            ChargedFeature::new(
+                Feature::new(
+                    vec![1000.0, 1000.02, 1000.04],
+                    vec![0.8, 0.9, 1.0],
+                    vec![10.0, 20.0, 15.0],
+                ),
+                2,
+            ),
+            ChargedFeature::new(
+                Feature::new(vec![1400.0, 1400.03], vec![0.85, 0.9], vec![5.0, 8.0]),
+                3,
+            ),
+        ]
+    }
+
+    fn assert_charged_features_close(
+        observed: &[ChargedFeature<Mass, IonMobility>],
+        expected: &[ChargedFeature<Mass, IonMobility>],
+    ) {
+        assert_eq!(observed.len(), expected.len());
+        for (o, e) in observed.iter().zip(expected.iter()) {
+            assert_eq!(o.charge, e.charge);
+            assert_eq!(o.len(), e.len());
+            for ((om, oim, oi), (em, eim, ei)) in o.iter().zip(e.iter()) {
+                assert_close(om, em, 1e-9);
+                assert_eq!(oim, eim);
+                assert_eq!(oi, ei);
+            }
+        }
+    }
+
+    fn marker_values(arrays: &BinaryArrayMap) -> Vec<i32> {
+        arrays
+            .get(&ArrayType::nonstandard(FEATURE_ID))
+            .unwrap()
+            .to_i32()
+            .unwrap()
+            .to_vec()
+    }
+
+    // From/Into impls
+
+    #[test]
+    fn test_from_peak_set_for_array_map() {
+        let peaks = PeakSet::new(centroids());
+        let arrays: BinaryArrayMap = (&peaks).into();
+        assert_eq!(arrays.len(), 2);
+        assert_eq!(&*arrays.mzs().unwrap(), &[100.5, 200.25, 350.125]);
+        assert_eq!(&*arrays.intensities().unwrap(), &[300.0, 1200.0, 50.0]);
+        assert_eq!(
+            arrays.get(&ArrayType::MZArray).unwrap().dtype(),
+            BinaryDataArrayType::Float64
+        );
+        assert_eq!(
+            arrays.get(&ArrayType::IntensityArray).unwrap().dtype(),
+            BinaryDataArrayType::Float32
+        );
+    }
+
+    #[test]
+    fn test_from_array_map_ref_for_mz_peak_set() {
+        let arrays = CentroidPeak::as_arrays(&centroids());
+        let peaks: MZPeakSetType<CentroidPeak> = (&arrays).into();
+        assert_eq!(peaks.len(), 3);
+        for (i, (p, e)) in peaks.iter().zip(centroids().iter()).enumerate() {
+            assert_eq!(p.mz, e.mz);
+            assert_eq!(p.intensity, e.intensity);
+            assert_eq!(p.index, i as u32);
+        }
+    }
+
+    #[test]
+    fn test_from_array_map_owned_for_mz_peak_set() {
+        let arrays = CentroidPeak::as_arrays(&centroids());
+        let peaks: MZPeakSetType<CentroidPeak> = arrays.into();
+        assert_eq!(peaks.len(), 3);
+        assert_eq!(peaks[1].mz, 200.25);
+        assert_eq!(peaks[1].intensity, 1200.0);
+    }
+
+    #[test]
+    #[should_panic]
+    fn test_from_array_map_for_mz_peak_set_missing_arrays_panics() {
+        let arrays = BinaryArrayMap::new();
+        let _peaks: MZPeakSetType<CentroidPeak> = (&arrays).into();
+    }
+
+    #[test]
+    fn test_from_deconvoluted_peak_set_for_array_map() {
+        let peaks = DeconvolutedPeakSet::new(deconvoluted());
+        let arrays: BinaryArrayMap = (&peaks).into();
+        assert_eq!(arrays.len(), 3);
+        let mzs = arrays.mzs().unwrap();
+        for (mz, p) in mzs.iter().zip(peaks.iter()) {
+            assert_close(*mz, p.mz(), 1e-12);
+        }
+        assert_eq!(&*arrays.charges().unwrap(), &[1, 2, 3]);
+        assert_eq!(&*arrays.intensities().unwrap(), &[500.0, 250.0, 75.0]);
+    }
+
+    #[test]
+    fn test_from_array_map_for_deconvoluted_peak_set() {
+        let source = DeconvolutedPeakSet::new(deconvoluted());
+        let arrays: BinaryArrayMap = (&source).into();
+        let peaks: DeconvolutedPeakSet = (&arrays).into();
+        assert_eq!(peaks.len(), source.len());
+        for (p, e) in peaks.iter().zip(source.iter()) {
+            assert_close(p.neutral_mass, e.neutral_mass, 1e-5);
+            assert_eq!(p.charge, e.charge);
+            assert_eq!(p.intensity, e.intensity);
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "Charge state array is required")]
+    fn test_from_array_map_for_deconvoluted_peak_set_missing_charge_panics() {
+        let arrays = CentroidPeak::as_arrays(&centroids());
+        let _peaks: DeconvolutedPeakSet = (&arrays).into();
+    }
+
+    // CentroidPeak
+
+    #[test]
+    fn test_centroid_peak_as_arrays() {
+        let peaks = centroids();
+        let arrays = CentroidPeak::as_arrays(&peaks);
+        let included = peaks[0].arrays_included().unwrap();
+        assert_eq!(arrays.len(), included.len());
+        for array_type in included.iter() {
+            assert!(arrays.has_array(array_type), "missing {array_type:?}");
+        }
+        assert_eq!(arrays.get(&ArrayType::MZArray).unwrap().unit, Unit::MZ);
+        assert_eq!(
+            arrays.get(&ArrayType::IntensityArray).unwrap().unit,
+            Unit::DetectorCounts
+        );
+        assert_eq!(&*arrays.mzs().unwrap(), &[100.5, 200.25, 350.125]);
+        assert_eq!(&*arrays.intensities().unwrap(), &[300.0, 1200.0, 50.0]);
+    }
+
+    #[test]
+    fn test_centroid_peak_as_arrays_empty() {
+        let arrays = CentroidPeak::as_arrays(&[]);
+        assert_eq!(arrays.mzs().unwrap().len(), 0);
+        assert_eq!(arrays.intensities().unwrap().len(), 0);
+        assert!(CentroidPeak::try_from_arrays(&arrays).unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_centroid_peak_try_from_arrays() {
+        let peaks = centroids();
+        let arrays = CentroidPeak::as_arrays(&peaks);
+        assert_eq!(CentroidPeak::has_arrays_for(&arrays), ArraysAvailable::Ok);
+        let roundtripped = CentroidPeak::try_from_arrays(&arrays).unwrap();
+        assert_eq!(roundtripped, peaks);
+        assert_eq!(CentroidPeak::from_arrays(&arrays), peaks);
+    }
+
+    #[test]
+    fn test_centroid_peak_try_from_arrays_missing() {
+        let mut arrays = BinaryArrayMap::new();
+        let mut mz_array =
+            DataArray::from_name_and_type(&ArrayType::MZArray, BinaryDataArrayType::Float64);
+        mz_array.push(100.0f64).unwrap();
+        arrays.add(mz_array);
+
+        assert_eq!(
+            CentroidPeak::has_arrays_for(&arrays),
+            ArraysAvailable::MissingArrays(vec![ArrayType::IntensityArray])
+        );
+        assert!(matches!(
+            CentroidPeak::try_from_arrays(&arrays),
+            Err(ArrayRetrievalError::NotFound(ArrayType::IntensityArray))
+        ));
+    }
+
+    #[test]
+    #[should_panic]
+    fn test_centroid_peak_from_arrays_panics_when_missing() {
+        CentroidPeak::from_arrays(&BinaryArrayMap::new());
+    }
+
+    // DeconvolutedPeak
+
+    #[test]
+    fn test_deconvoluted_peak_as_arrays() {
+        let peaks = deconvoluted();
+        let arrays = DeconvolutedPeak::as_arrays(&peaks);
+        let included = peaks[0].arrays_included().unwrap();
+        assert_eq!(arrays.len(), included.len());
+        for array_type in included.iter() {
+            assert!(arrays.has_array(array_type), "missing {array_type:?}");
+        }
+        assert_eq!(arrays.get(&ArrayType::MZArray).unwrap().unit, Unit::MZ);
+        assert_eq!(
+            arrays.get(&ArrayType::IntensityArray).unwrap().unit,
+            Unit::DetectorCounts
+        );
+        let mzs = arrays.mzs().unwrap();
+        for (mz, p) in mzs.iter().zip(peaks.iter()) {
+            assert_close(*mz, p.mz(), 1e-12);
+        }
+        assert_eq!(&*arrays.charges().unwrap(), &[1, 2, 3]);
+        assert_eq!(&*arrays.intensities().unwrap(), &[500.0, 250.0, 75.0]);
+    }
+
+    #[test]
+    fn test_deconvoluted_peak_try_from_arrays() {
+        let peaks = deconvoluted();
+        let arrays = DeconvolutedPeak::as_arrays(&peaks);
+        assert_eq!(
+            DeconvolutedPeak::has_arrays_for(&arrays),
+            ArraysAvailable::Ok
+        );
+        let roundtripped = DeconvolutedPeak::try_from_arrays(&arrays).unwrap();
+        assert_eq!(roundtripped.len(), peaks.len());
+        for (i, (p, e)) in roundtripped.iter().zip(peaks.iter()).enumerate() {
+            // `DeconvolutedPeak::mz` uses `mzpeaks`' proton mass while `neutral_mass`
+            // here uses `crate::utils`', which differ at the 1e-7 place.
+            assert_close(p.neutral_mass, e.neutral_mass, 1e-5);
+            assert_eq!(p.charge, e.charge);
+            assert_eq!(p.intensity, e.intensity);
+            assert_eq!(p.index, i as u32);
+        }
+    }
+
+    #[test]
+    fn test_deconvoluted_peak_try_from_arrays_missing_charge() {
+        let arrays = CentroidPeak::as_arrays(&centroids());
+        assert_eq!(
+            DeconvolutedPeak::has_arrays_for(&arrays),
+            ArraysAvailable::MissingArrays(vec![ArrayType::ChargeArray])
+        );
+        assert!(matches!(
+            DeconvolutedPeak::try_from_arrays(&arrays),
+            Err(ArrayRetrievalError::NotFound(ArrayType::ChargeArray))
+        ));
+    }
+
+    // Feature<MZ, IonMobility>
+
+    #[test]
+    fn test_feature_as_arrays() {
+        let features = im_features();
+        let arrays = Feature::as_arrays(&features);
+        let included = features[0].arrays_included().unwrap();
+        assert_eq!(arrays.len(), included.len());
+        for array_type in included.iter() {
+            assert!(arrays.has_array(array_type), "missing {array_type:?}");
+        }
+        assert_eq!(arrays.get(&ArrayType::MZArray).unwrap().unit, Unit::MZ);
+        assert_eq!(
+            arrays.get(&ArrayType::IntensityArray).unwrap().unit,
+            Unit::DetectorCounts
+        );
+
+        // Points are flattened and sorted by m/z, then ion mobility
+        assert_eq!(
+            &*arrays.mzs().unwrap(),
+            &[500.0, 500.01, 500.02, 700.0, 700.01]
+        );
+        assert_eq!(
+            &*arrays.intensities().unwrap(),
+            &[10.0, 20.0, 15.0, 5.0, 8.0]
+        );
+        let (ims, im_type) = arrays.ion_mobility().unwrap();
+        assert_eq!(im_type, ArrayType::RawIonMobilityArray);
+        assert_eq!(&*ims, &[0.8, 0.9, 1.0, 0.85, 0.9]);
+        assert_eq!(marker_values(&arrays), vec![0, 0, 0, 1, 1]);
+    }
+
+    #[test]
+    fn test_feature_as_arrays_sorts_interleaved_points() {
+        let features = vec![
+            Feature::new(vec![600.0, 400.0], vec![0.8, 0.9], vec![1.0, 2.0]),
+            Feature::new(vec![500.0], vec![0.85], vec![3.0]),
+        ];
+        let arrays = Feature::as_arrays(&features);
+        assert_eq!(&*arrays.mzs().unwrap(), &[400.0, 500.0, 600.0]);
+        assert_eq!(&*arrays.ion_mobility().unwrap().0, &[0.9, 0.85, 0.8]);
+        assert_eq!(&*arrays.intensities().unwrap(), &[2.0, 3.0, 1.0]);
+        assert_eq!(marker_values(&arrays), vec![0, 1, 0]);
+    }
+
+    #[test]
+    fn test_feature_try_from_arrays() {
+        let features = im_features();
+        let arrays = Feature::as_arrays(&features);
+        assert_eq!(
+            Feature::<MZ, IonMobility>::has_arrays_for(&arrays),
+            ArraysAvailable::Ok
+        );
+        let roundtripped = Feature::<MZ, IonMobility>::try_from_arrays(&arrays).unwrap();
+        assert_eq!(roundtripped, features);
+    }
+
+    #[test]
+    fn test_feature_try_from_arrays_accepts_other_raw_im_arrays() {
+        let features = im_features();
+        let source = Feature::as_arrays(&features);
+        for im_type in [
+            ArrayType::RawDriftTimeArray,
+            ArrayType::RawInverseReducedIonMobilityArray,
+        ] {
+            let mut arrays = BinaryArrayMap::new();
+            for (k, v) in source.iter() {
+                let mut v = v.clone();
+                if *k == ArrayType::RawIonMobilityArray {
+                    v.name = im_type.clone();
+                }
+                arrays.add(v);
+            }
+            let roundtripped = Feature::<MZ, IonMobility>::try_from_arrays(&arrays).unwrap();
+            assert_eq!(roundtripped, features, "failed for {im_type:?}");
+        }
+    }
+
+    #[test]
+    fn test_feature_try_from_arrays_empty() {
+        let arrays = Feature::<MZ, IonMobility>::as_arrays(&[]);
+        let features = Feature::<MZ, IonMobility>::try_from_arrays(&arrays).unwrap();
+        assert!(features.is_empty());
+    }
+
+    #[test]
+    fn test_feature_try_from_arrays_missing() {
+        let arrays = CentroidPeak::as_arrays(&centroids());
+        match Feature::<MZ, IonMobility>::has_arrays_for(&arrays) {
+            ArraysAvailable::MissingArrays(missing) => {
+                assert_eq!(missing.len(), 2);
+                assert!(missing.contains(&ArrayType::RawIonMobilityArray));
+                assert!(missing.contains(&ArrayType::nonstandard(FEATURE_ID)));
+            }
+            other => panic!("Expected missing arrays, got {other:?}"),
+        }
+        assert!(matches!(
+            Feature::<MZ, IonMobility>::try_from_arrays(&arrays),
+            Err(ArrayRetrievalError::NotFound(
+                ArrayType::RawIonMobilityArray
+            ))
+        ));
+
+        // Ion mobility present, but no feature identifier array
+        let mut arrays = Feature::as_arrays(&im_features());
+        let mut without_marker = BinaryArrayMap::new();
+        for (k, v) in arrays.iter_mut() {
+            if *k != ArrayType::nonstandard(FEATURE_ID) {
+                without_marker.add(v.clone());
+            }
+        }
+        assert!(matches!(
+            Feature::<MZ, IonMobility>::try_from_arrays(&without_marker),
+            Err(ArrayRetrievalError::NotFound(
+                ArrayType::NonStandardDataArray { .. }
+            ))
+        ));
+    }
+
+    // ChargedFeature<Mass, IonMobility>
+
+    #[test]
+    fn test_charged_feature_as_arrays() {
+        let features = charged_im_features();
+        let arrays = ChargedFeature::as_arrays(&features);
+        let included = features[0].arrays_included().unwrap();
+        assert_eq!(arrays.len(), included.len());
+        for array_type in included.iter() {
+            assert!(arrays.has_array(array_type), "missing {array_type:?}");
+        }
+        assert_eq!(arrays.get(&ArrayType::MZArray).unwrap().unit, Unit::MZ);
+        assert_eq!(
+            arrays.get(&ArrayType::IntensityArray).unwrap().unit,
+            Unit::DetectorCounts
+        );
+
+        // Feature 0 (z=2) has m/z ~501, feature 1 (z=3) has m/z ~467.7, so the
+        // second feature's points sort first.
+        let expected_mzs: Vec<f64> = [
+            (1400.0, 3),
+            (1400.03, 3),
+            (1000.0, 2),
+            (1000.02, 2),
+            (1000.04, 2),
+        ]
+        .into_iter()
+        .map(|(m, z)| mass_charge_ratio(m, z))
+        .collect();
+        let mzs = arrays.mzs().unwrap();
+        assert_eq!(mzs.len(), expected_mzs.len());
+        for (mz, e) in mzs.iter().zip(expected_mzs.iter()) {
+            assert_close(*mz, *e, 1e-12);
+        }
+        assert_eq!(&*arrays.charges().unwrap(), &[3, 3, 2, 2, 2]);
+        assert_eq!(
+            &*arrays.ion_mobility().unwrap().0,
+            &[0.85, 0.9, 0.8, 0.9, 1.0]
+        );
+        assert_eq!(
+            &*arrays.intensities().unwrap(),
+            &[5.0, 8.0, 10.0, 20.0, 15.0]
+        );
+        assert_eq!(marker_values(&arrays), vec![1, 1, 0, 0, 0]);
+    }
+
+    #[test]
+    fn test_charged_feature_try_from_arrays() {
+        let features = charged_im_features();
+        let arrays = ChargedFeature::as_arrays(&features);
+        assert_eq!(
+            ChargedFeature::<Mass, IonMobility>::has_arrays_for(&arrays),
+            ArraysAvailable::Ok
+        );
+        let roundtripped = ChargedFeature::<Mass, IonMobility>::try_from_arrays(&arrays).unwrap();
+        assert_charged_features_close(&roundtripped, &features);
+    }
+
+    #[test]
+    fn test_charged_feature_try_from_arrays_empty() {
+        let arrays = ChargedFeature::<Mass, IonMobility>::as_arrays(&[]);
+        let features = ChargedFeature::<Mass, IonMobility>::try_from_arrays(&arrays).unwrap();
+        assert!(features.is_empty());
+    }
+
+    #[test]
+    fn test_charged_feature_try_from_arrays_missing_charge() {
+        let arrays = Feature::as_arrays(&im_features());
+        assert_eq!(
+            ChargedFeature::<Mass, IonMobility>::has_arrays_for(&arrays),
+            ArraysAvailable::MissingArrays(vec![ArrayType::ChargeArray])
+        );
+        assert!(matches!(
+            ChargedFeature::<Mass, IonMobility>::try_from_arrays(&arrays),
+            Err(ArrayRetrievalError::NotFound(ArrayType::ChargeArray))
+        ));
+    }
+
+    // 3D layouts
+
+    #[test]
+    fn test_feature_identifier_count() {
+        let key = ArrayType::nonstandard(FEATURE_ID);
+
+        let arrays = Feature::as_arrays_3d(&im_features());
+        // Four distinct ion mobility values, two features
+        assert_eq!(feature_identifier_count(&arrays, &key).unwrap(), (2, 4));
+
+        let empty = BinaryArrayMap3D::default();
+        assert_eq!(feature_identifier_count(&empty, &key).unwrap(), (0, 0));
+
+        let other_key = ArrayType::nonstandard("not present");
+        assert_eq!(
+            feature_identifier_count(&arrays, &other_key).unwrap(),
+            (0, 0)
+        );
+    }
+
+    #[test]
+    fn test_feature_as_arrays_3d() {
+        let arrays = Feature::as_arrays_3d(&im_features());
+        assert_eq!(arrays.ion_mobility_type, ArrayType::RawIonMobilityArray);
+        assert_eq!(arrays.ion_mobility_dimension, vec![0.8, 0.85, 0.9, 1.0]);
+
+        let layer = arrays.get_ion_mobility(0.9).unwrap();
+        assert_eq!(&*layer.mzs().unwrap(), &[500.01, 700.01]);
+        assert_eq!(&*layer.intensities().unwrap(), &[20.0, 8.0]);
+        assert_eq!(marker_values(layer), vec![0, 1]);
+
+        let layer = arrays.get_ion_mobility(0.85).unwrap();
+        assert_eq!(&*layer.mzs().unwrap(), &[700.0]);
+        assert_eq!(marker_values(layer), vec![1]);
+    }
+
+    #[test]
+    fn test_feature_try_from_arrays_3d() {
+        let features = im_features();
+        let arrays = Feature::as_arrays_3d(&features);
+        assert_eq!(
+            Feature::<MZ, IonMobility>::has_arrays_3d_for(&arrays),
+            ArraysAvailable::Ok
+        );
+        let roundtripped = Feature::<MZ, IonMobility>::try_from_arrays_3d(&arrays).unwrap();
+        assert_eq!(roundtripped, features);
+        assert_eq!(
+            Feature::<MZ, IonMobility>::from_arrays_3d(&arrays),
+            features
+        );
+    }
+
+    #[test]
+    fn test_feature_has_arrays_3d_for_missing() {
+        let source = Feature::as_arrays(&im_features());
+        let mut without_marker = BinaryArrayMap::new();
+        for (k, v) in source.iter() {
+            if *k != ArrayType::nonstandard(FEATURE_ID) {
+                without_marker.add(v.clone());
+            }
+        }
+        let arrays: BinaryArrayMap3D = without_marker.try_into().unwrap();
+        assert_eq!(
+            Feature::<MZ, IonMobility>::has_arrays_3d_for(&arrays),
+            ArraysAvailable::MissingArrays(vec![ArrayType::nonstandard(FEATURE_ID)])
+        );
+    }
+
+    #[test]
+    fn test_feature_has_arrays_3d_for_split_across_layers() {
+        // Every required array appears in some layer, but no layer has all of them
+        let mut layer_a = BinaryArrayMap::new();
+        let mut mz_array =
+            DataArray::from_name_and_type(&ArrayType::MZArray, BinaryDataArrayType::Float64);
+        mz_array.push(500.0f64).unwrap();
+        let mut intensity_array =
+            DataArray::from_name_and_type(&ArrayType::IntensityArray, BinaryDataArrayType::Float32);
+        intensity_array.push(10.0f32).unwrap();
+        layer_a.add(mz_array.clone());
+        layer_a.add(intensity_array);
+
+        let mut layer_b = BinaryArrayMap::new();
+        let mut marker_array = DataArray::from_name_and_type(
+            &ArrayType::nonstandard(FEATURE_ID),
+            BinaryDataArrayType::Int32,
+        );
+        marker_array.push(0i32).unwrap();
+        layer_b.add(mz_array);
+        layer_b.add(marker_array);
+
+        let arrays = BinaryArrayMap3D::from_ion_mobility_dimension_and_arrays(
+            vec![0.8, 0.9],
+            ArrayType::RawIonMobilityArray,
+            Unit::Unknown,
+            vec![layer_a, layer_b],
+        );
+        assert_eq!(
+            Feature::<MZ, IonMobility>::has_arrays_3d_for(&arrays),
+            ArraysAvailable::MissingArrays(vec![
+                ArrayType::IntensityArray,
+                ArrayType::nonstandard(FEATURE_ID),
+            ])
+        );
+    }
+
+    #[test]
+    fn test_feature_has_arrays_3d_for_no_layers() {
+        let arrays = BinaryArrayMap3D::default();
+        assert_eq!(
+            Feature::<MZ, IonMobility>::has_arrays_3d_for(&arrays),
+            ArraysAvailable::MissingArrays(vec![
+                ArrayType::MZArray,
+                ArrayType::IntensityArray,
+                ArrayType::nonstandard(FEATURE_ID),
+            ])
+        );
+    }
+
+    #[test]
+    fn test_charged_feature_as_arrays_3d() {
+        let arrays = ChargedFeature::as_arrays_3d(&charged_im_features());
+        assert_eq!(arrays.ion_mobility_type, ArrayType::RawIonMobilityArray);
+        assert_eq!(arrays.ion_mobility_dimension, vec![0.8, 0.85, 0.9, 1.0]);
+
+        let layer = arrays.get_ion_mobility(0.9).unwrap();
+        assert_eq!(&*layer.charges().unwrap(), &[3, 2]);
+        assert_eq!(&*layer.intensities().unwrap(), &[8.0, 20.0]);
+        assert_eq!(marker_values(layer), vec![1, 0]);
+    }
+
+    #[test]
+    fn test_charged_feature_try_from_arrays_3d() {
+        let features = charged_im_features();
+        let arrays = ChargedFeature::as_arrays_3d(&features);
+        assert_eq!(
+            ChargedFeature::<Mass, IonMobility>::has_arrays_3d_for(&arrays),
+            ArraysAvailable::Ok
+        );
+        let roundtripped =
+            ChargedFeature::<Mass, IonMobility>::try_from_arrays_3d(&arrays).unwrap();
+        assert_charged_features_close(&roundtripped, &features);
+    }
+
+    // Ion mobility-aware peaks
+
+    fn im_centroids() -> Vec<IonMobilityAwareCentroidPeak> {
+        vec![
+            IonMobilityAwareCentroidPeak::new(100.5, 0.8, 300.0, 0),
+            IonMobilityAwareCentroidPeak::new(200.25, 0.95, 1200.0, 1),
+            IonMobilityAwareCentroidPeak::new(350.125, 1.1, 50.0, 2),
+        ]
+    }
+
+    fn im_deconvoluted() -> Vec<IonMobilityAwareDeconvolutedPeak> {
+        vec![
+            IonMobilityAwareDeconvolutedPeak::new(998.5, 0.8, 1, 500.0, 0),
+            IonMobilityAwareDeconvolutedPeak::new(1500.75, 0.95, 2, 250.0, 1),
+            IonMobilityAwareDeconvolutedPeak::new(2400.0, 1.1, 3, 75.0, 2),
+        ]
+    }
+
+    #[test]
+    fn test_im_centroid_peak_as_arrays() {
+        let peaks = im_centroids();
+        let arrays = IonMobilityAwareCentroidPeak::as_arrays(&peaks);
+        let included = peaks[0].arrays_included().unwrap();
+        assert_eq!(arrays.len(), included.len());
+        for array_type in included.iter() {
+            assert!(arrays.has_array(array_type), "missing {array_type:?}");
+        }
+        assert_eq!(&*arrays.mzs().unwrap(), &[100.5, 200.25, 350.125]);
+        assert_eq!(&*arrays.intensities().unwrap(), &[300.0, 1200.0, 50.0]);
+        let (ims, im_type) = arrays.ion_mobility().unwrap();
+        assert_eq!(im_type, ArrayType::MeanIonMobilityArray);
+        assert_eq!(&*ims, &[0.8, 0.95, 1.1]);
+    }
+
+    #[test]
+    fn test_im_centroid_peak_try_from_arrays() {
+        let peaks = im_centroids();
+        let arrays = IonMobilityAwareCentroidPeak::as_arrays(&peaks);
+        assert_eq!(
+            IonMobilityAwareCentroidPeak::has_arrays_for(&arrays),
+            ArraysAvailable::Ok
+        );
+        let roundtripped = IonMobilityAwareCentroidPeak::try_from_arrays(&arrays).unwrap();
+        assert_eq!(roundtripped, peaks);
+    }
+
+    #[test]
+    fn test_im_centroid_peak_try_from_arrays_missing() {
+        let arrays = CentroidPeak::as_arrays(&centroids());
+        assert_eq!(
+            IonMobilityAwareCentroidPeak::has_arrays_for(&arrays),
+            ArraysAvailable::MissingArrays(vec![ArrayType::MeanIonMobilityArray])
+        );
+        assert!(matches!(
+            IonMobilityAwareCentroidPeak::try_from_arrays(&arrays),
+            Err(ArrayRetrievalError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn test_im_deconvoluted_peak_as_arrays() {
+        let peaks = im_deconvoluted();
+        let arrays = IonMobilityAwareDeconvolutedPeak::as_arrays(&peaks);
+        let included = peaks[0].arrays_included().unwrap();
+        assert_eq!(arrays.len(), included.len());
+        for array_type in included.iter() {
+            assert!(arrays.has_array(array_type), "missing {array_type:?}");
+        }
+        let mzs = arrays.mzs().unwrap();
+        for (mz, p) in mzs.iter().zip(peaks.iter()) {
+            assert_close(*mz, p.mz(), 1e-12);
+        }
+        assert_eq!(&*arrays.charges().unwrap(), &[1, 2, 3]);
+        assert_eq!(&*arrays.intensities().unwrap(), &[500.0, 250.0, 75.0]);
+        let (ims, im_type) = arrays.ion_mobility().unwrap();
+        assert_eq!(im_type, ArrayType::MeanIonMobilityArray);
+        assert_eq!(&*ims, &[0.8, 0.95, 1.1]);
+    }
+
+    #[test]
+    fn test_im_deconvoluted_peak_try_from_arrays() {
+        let peaks = im_deconvoluted();
+        let arrays = IonMobilityAwareDeconvolutedPeak::as_arrays(&peaks);
+        assert_eq!(
+            IonMobilityAwareDeconvolutedPeak::has_arrays_for(&arrays),
+            ArraysAvailable::Ok
+        );
+        let roundtripped = IonMobilityAwareDeconvolutedPeak::try_from_arrays(&arrays).unwrap();
+        assert_eq!(roundtripped.len(), peaks.len());
+        for (i, (p, e)) in roundtripped.iter().zip(peaks.iter()).enumerate() {
+            // See `test_deconvoluted_peak_try_from_arrays` for the tolerance
+            assert_close(p.neutral_mass, e.neutral_mass, 1e-5);
+            assert_eq!(p.ion_mobility, e.ion_mobility);
+            assert_eq!(p.charge, e.charge);
+            assert_eq!(p.intensity, e.intensity);
+            assert_eq!(p.index, i as u32);
+        }
+    }
+
+    #[test]
+    fn test_im_deconvoluted_peak_try_from_arrays_missing() {
+        let arrays = DeconvolutedPeak::as_arrays(&deconvoluted());
+        assert_eq!(
+            IonMobilityAwareDeconvolutedPeak::has_arrays_for(&arrays),
+            ArraysAvailable::MissingArrays(vec![ArrayType::MeanIonMobilityArray])
+        );
+        assert!(IonMobilityAwareDeconvolutedPeak::try_from_arrays(&arrays).is_err());
+    }
+
+    // mzsignal
+
+    #[cfg(feature = "mzsignal")]
+    fn fitted_peaks() -> Vec<mzsignal::FittedPeak> {
+        vec![
+            mzsignal::FittedPeak::new(100.5, 300.0, 0, 3.5, 0.01),
+            mzsignal::FittedPeak::new(200.25, 1200.0, 1, 12.0, 0.02),
+        ]
+    }
+
+    #[cfg(feature = "mzsignal")]
+    #[test]
+    fn test_fitted_peak_as_arrays() {
+        let peaks = fitted_peaks();
+        let arrays = mzsignal::FittedPeak::as_arrays(&peaks);
+        let included = peaks[0].arrays_included().unwrap();
+        assert_eq!(arrays.len(), included.len());
+        for array_type in included.iter() {
+            assert!(arrays.has_array(array_type), "missing {array_type:?}");
+        }
+        assert_eq!(&*arrays.mzs().unwrap(), &[100.5, 200.25]);
+        assert_eq!(&*arrays.intensities().unwrap(), &[300.0, 1200.0]);
+        assert_eq!(
+            &*arrays
+                .get(&ArrayType::SignalToNoiseArray)
+                .unwrap()
+                .to_f32()
+                .unwrap(),
+            &[3.5, 12.0]
+        );
+    }
+
+    #[cfg(feature = "mzsignal")]
+    #[test]
+    fn test_fitted_peak_try_from_arrays() {
+        let peaks = fitted_peaks();
+        let arrays = mzsignal::FittedPeak::as_arrays(&peaks);
+        assert_eq!(
+            mzsignal::FittedPeak::has_arrays_for(&arrays),
+            ArraysAvailable::Ok
+        );
+        let roundtripped = mzsignal::FittedPeak::try_from_arrays(&arrays).unwrap();
+        assert_eq!(roundtripped.len(), peaks.len());
+        for (i, (p, e)) in roundtripped.iter().zip(peaks.iter()).enumerate() {
+            assert_eq!(p.mz, e.mz);
+            assert_eq!(p.intensity, e.intensity);
+            assert_eq!(p.index, i as u32);
+            assert_eq!(p.signal_to_noise, e.signal_to_noise);
+            assert_eq!(p.full_width_at_half_max, 0.0);
+        }
+    }
+
+    #[cfg(feature = "mzsignal")]
+    #[test]
+    fn test_fitted_peak_try_from_arrays_without_snr() {
+        let arrays = CentroidPeak::as_arrays(&centroids());
+        let peaks = mzsignal::FittedPeak::try_from_arrays(&arrays).unwrap();
+        assert_eq!(peaks.len(), 3);
+        for (p, e) in peaks.iter().zip(centroids().iter()) {
+            assert_eq!(p.mz, e.mz);
+            assert_eq!(p.intensity, e.intensity);
+            assert_eq!(p.signal_to_noise, 0.0);
+        }
     }
 }
