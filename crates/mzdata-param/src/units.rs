@@ -86,7 +86,7 @@ units![
     Dimensionless, "UO:0000186", b"UO:0000186", "dimensionless unit", b"dimensionless unit", UO, 186;
     Electronvolt, "UO:0000266", b"UO:0000266", "electronvolt", b"electronvolt", UO, 266;
     Kelvin, "UO:0000012", b"UO:0000012", "kelvin", b"kelvin", UO, 12;
-    Mass, "UO:000221", b"UO:000221", "dalton", b"dalton", UO, 221;
+    Mass, "UO:0000221", b"UO:0000221", "dalton", b"dalton", UO, 221;
     MicrolitersPerMinute, "UO:0000271", b"UO:0000271", "microliters per minute", b"microliters per minute", UO, 271;
     Millisecond, "UO:0000028", b"UO:0000028", "millisecond", b"millisecond", UO, 28;
     Minute, "UO:0000031", b"UO:0000031", "minute", b"minute", UO, 31;
@@ -95,7 +95,7 @@ units![
     Micrometer, "UO:0000017", b"UO:0000017", "micrometer", b"micrometer", UO, 17;
     Millimeter, "UO:0000016", b"UO:0000016", "millimeter", b"millimeter", UO, 16;
     Centimeter, "UO:0000015", b"UO:0000015", "centimeter", b"centimeter", UO, 15;
-    PartsPerMillion, "UO:0000169", b"UO:0000169", "parts per million ", b"parts per million ", UO, 169;
+    PartsPerMillion, "UO:0000169", b"UO:0000169", "parts per million", b"parts per million", UO, 169;
     Pascal, "UO:0000110", b"UO:0000110", "pascal", b"pascal", UO, 110;
     Percent, "UO:0000187", b"UO:0000187", "percent", b"percent", UO, 187;
     PercentBasePeak, "MS:1000132", b"MS:1000132", "percent of base peak", b"percent of base peak", MS, 1000132;
@@ -104,7 +104,7 @@ units![
     Second, "UO:0000010", b"UO:0000010", "second", b"second", UO, 10;
     Volt, "UO:0000218", b"UO:0000218", "volt", b"volt", UO, 218;
     VoltSecondPerSquareCentimeter, "MS:1002814", b"MS:1002814", "volt-second per square centimeter", b"volt-second per square centimeter", MS, 1002814;
-    Hertz, "UO:000106", b"UO:000106", "hertz", b"hertz", UO, 106;
+    Hertz, "UO:0000106", b"UO:0000106", "hertz", b"hertz", UO, 106;
     Liter, "UO:0000099", b"UO:0000099", "liter", b"liter", UO, 99;
     Milliliter, "UO:0000098", b"UO:0000098", "milliliter", b"milliliter", UO, 98;
     Microliter, "UO:0000101", b"UO:0000101", "microliter", b"microliter", UO, 101;
