@@ -595,7 +595,7 @@ pub(crate) mod sealed {
             let description = thermo_file_description;
             sf.name = path.file_name().unwrap().to_string_lossy().to_string();
             sf.location = format!(
-                "file:///{}",
+                "file://{}",
                 path.canonicalize()?.parent().unwrap().display()
             );
             sf.id = SOURCE_FILE_ID.to_string();
