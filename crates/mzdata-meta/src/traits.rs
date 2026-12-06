@@ -121,6 +121,7 @@ pub trait MSDataFileMetadata {
 /// A helper data structure for implementing [`MSDataFileMetadata`] in a single common
 /// implementation.
 #[derive(Debug, Default, Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct FileMetadataConfig {
     /// The description of the file's contents and the previous data files that were
     /// consumed to produce it.
@@ -152,6 +153,15 @@ pub struct FileMetadataConfig {
 }
 
 impl FileMetadataConfig {
+    /// Create a [`FileMetadataConfigBuilder`] to incrementally build a [`FileMetadataConfig`]
+    pub fn builder() -> FileMetadataConfigBuilder {
+        FileMetadataConfigBuilder::default()
+    }
+
+    /// Create a new [`FileMetadataConfig`] from all of its parts.
+    ///
+    /// # See also
+    /// - [`FileMetadataConfig::builder`]
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         file_description: FileDescription,
@@ -173,6 +183,162 @@ impl FileMetadataConfig {
             run,
             num_spectra,
         }
+    }
+
+    /// Decompose this [`FileMetadataConfig`] into its parts, in the same order
+    /// as the arguments to [`FileMetadataConfig::new`].
+    #[allow(clippy::type_complexity)]
+    pub fn into_parts(
+        self,
+    ) -> (
+        FileDescription,
+        HashMap<u32, InstrumentConfiguration>,
+        Vec<Software>,
+        Vec<Sample>,
+        Vec<ScanSettings>,
+        Vec<DataProcessing>,
+        MassSpectrometryRun,
+        Option<u64>,
+    ) {
+        (
+            self.file_description,
+            self.instrument_configurations,
+            self.softwares,
+            self.samples,
+            self.scan_settings,
+            self.data_processings,
+            self.run,
+            self.num_spectra,
+        )
+    }
+}
+
+/// Incrementally build up a [`FileMetadataConfig`]
+///
+/// Any facet that is not set will be left as its default value.
+#[derive(Debug, Default, Clone)]
+pub struct FileMetadataConfigBuilder {
+    file_description: FileDescription,
+    instrument_configurations: HashMap<u32, InstrumentConfiguration>,
+    softwares: Vec<Software>,
+    samples: Vec<Sample>,
+    scan_settings: Vec<ScanSettings>,
+    data_processings: Vec<DataProcessing>,
+    run: MassSpectrometryRun,
+    num_spectra: Option<u64>,
+}
+
+impl FileMetadataConfigBuilder {
+    /// Create a new, empty builder
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Set the [`FileDescription`]
+    pub fn file_description(mut self, file_description: FileDescription) -> Self {
+        self.file_description = file_description;
+        self
+    }
+
+    /// Set the [`InstrumentConfiguration`] mapping, replacing any existing entries
+    pub fn instrument_configurations(
+        mut self,
+        instrument_configurations: HashMap<u32, InstrumentConfiguration>,
+    ) -> Self {
+        self.instrument_configurations = instrument_configurations;
+        self
+    }
+
+    /// Add an [`InstrumentConfiguration`], keyed by its [`InstrumentConfiguration::id`].
+    ///
+    /// If a configuration with the same `id` is already present, it is replaced.
+    pub fn add_instrument_configuration(
+        mut self,
+        instrument_configuration: InstrumentConfiguration,
+    ) -> Self {
+        self.instrument_configurations
+            .insert(instrument_configuration.id, instrument_configuration);
+        self
+    }
+
+    /// Set the list of [`Software`], replacing any existing entries
+    pub fn softwares(mut self, softwares: Vec<Software>) -> Self {
+        self.softwares = softwares;
+        self
+    }
+
+    /// Append a [`Software`] to the list of software
+    pub fn add_software(mut self, software: Software) -> Self {
+        self.softwares.push(software);
+        self
+    }
+
+    /// Set the list of [`Sample`], replacing any existing entries
+    pub fn samples(mut self, samples: Vec<Sample>) -> Self {
+        self.samples = samples;
+        self
+    }
+
+    /// Append a [`Sample`] to the list of samples
+    pub fn add_sample(mut self, sample: Sample) -> Self {
+        self.samples.push(sample);
+        self
+    }
+
+    /// Set the list of [`ScanSettings`], replacing any existing entries
+    pub fn scan_settings(mut self, scan_settings: Vec<ScanSettings>) -> Self {
+        self.scan_settings = scan_settings;
+        self
+    }
+
+    /// Append a [`ScanSettings`] to the list of scan settings
+    pub fn add_scan_settings(mut self, scan_settings: ScanSettings) -> Self {
+        self.scan_settings.push(scan_settings);
+        self
+    }
+
+    /// Set the list of [`DataProcessing`], replacing any existing entries
+    pub fn data_processings(mut self, data_processings: Vec<DataProcessing>) -> Self {
+        self.data_processings = data_processings;
+        self
+    }
+
+    /// Append a [`DataProcessing`] to the list of data processing workflows
+    pub fn add_data_processing(mut self, data_processing: DataProcessing) -> Self {
+        self.data_processings.push(data_processing);
+        self
+    }
+
+    /// Set the [`MassSpectrometryRun`] description
+    pub fn run(mut self, run: MassSpectrometryRun) -> Self {
+        self.run = run;
+        self
+    }
+
+    /// Set the spectrum count hint
+    pub fn spectrum_count_hint(mut self, num_spectra: Option<u64>) -> Self {
+        self.num_spectra = num_spectra;
+        self
+    }
+
+    /// Consume the builder to produce a [`FileMetadataConfig`]
+    pub fn build(self) -> FileMetadataConfig {
+        FileMetadataConfig {
+            file_description: self.file_description,
+            instrument_configurations: self.instrument_configurations,
+            softwares: self.softwares,
+            samples: self.samples,
+            scan_settings: self.scan_settings,
+            data_processings: self.data_processings,
+            run: self.run,
+            num_spectra: self.num_spectra,
+        }
+    }
+}
+
+impl From<FileMetadataConfigBuilder> for FileMetadataConfig {
+    fn from(value: FileMetadataConfigBuilder) -> Self {
+        value.build()
     }
 }
 
@@ -459,4 +625,145 @@ impl<T: MSDataFileMetadata> MSDataFileMetadata for Box<T> {
 /// but attempting to use the mutable methods will panic if the underlying instance is already shared.
 impl<T: MSDataFileMetadata> MSDataFileMetadata for std::sync::Arc<T> {
     delegate_impl_metadata_trait!(expr, x => { x.deref() }, &mut => { std::sync::Arc::get_mut(x).unwrap_or_else(|| panic!("Attempting to modify `MSDataFileMetadata` via a shared reference")) });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_builder() {
+        let ic1 = InstrumentConfiguration {
+            id: 1,
+            ..Default::default()
+        };
+        let ic2 = InstrumentConfiguration {
+            id: 2,
+            ..Default::default()
+        };
+        let sw = Software {
+            id: "sw1".to_string(),
+            ..Default::default()
+        };
+        let dp = DataProcessing {
+            id: "dp1".to_string(),
+            ..Default::default()
+        };
+        let sample = Sample {
+            id: "s1".to_string(),
+            ..Default::default()
+        };
+        let settings = ScanSettings {
+            id: "ss1".to_string(),
+            ..Default::default()
+        };
+        let run = MassSpectrometryRun {
+            id: Some("run1".to_string()),
+            ..Default::default()
+        };
+
+        let config = FileMetadataConfig::builder()
+            .add_instrument_configuration(ic1.clone())
+            .add_instrument_configuration(ic2.clone())
+            .add_software(sw.clone())
+            .add_data_processing(dp.clone())
+            .add_sample(sample.clone())
+            .add_scan_settings(settings)
+            .run(run.clone())
+            .spectrum_count_hint(Some(42))
+            .build();
+
+        assert_eq!(config.instrument_configurations().len(), 2);
+        assert_eq!(config.instrument_configurations().get(&1), Some(&ic1));
+        assert_eq!(config.instrument_configurations().get(&2), Some(&ic2));
+        assert_eq!(config.softwares(), &vec![sw]);
+        assert_eq!(config.data_processings(), &vec![dp]);
+        assert_eq!(config.samples(), &vec![sample]);
+        assert_eq!(config.scan_settings().unwrap().len(), 1);
+        assert_eq!(config.scan_settings().unwrap()[0].id, "ss1");
+        assert_eq!(config.run_description(), Some(&run));
+        assert_eq!(config.spectrum_count_hint(), Some(42));
+        assert_eq!(config.file_description(), &FileDescription::default());
+    }
+
+    #[test]
+    fn test_builder_setters_replace() {
+        let config = FileMetadataConfig::builder()
+            .add_software(Software {
+                id: "old".to_string(),
+                ..Default::default()
+            })
+            .softwares(vec![Software {
+                id: "new".to_string(),
+                ..Default::default()
+            }])
+            .build();
+        assert_eq!(config.softwares().len(), 1);
+        assert_eq!(config.softwares()[0].id, "new");
+
+        let config: FileMetadataConfig = FileMetadataConfigBuilder::new().into();
+        assert!(config.softwares().is_empty());
+        assert_eq!(config.spectrum_count_hint(), None);
+    }
+
+    #[test]
+    fn test_into_parts_roundtrip() {
+        let ic = InstrumentConfiguration {
+            id: 3,
+            ..Default::default()
+        };
+        let sw = Software {
+            id: "sw1".to_string(),
+            ..Default::default()
+        };
+        let run = MassSpectrometryRun {
+            id: Some("run1".to_string()),
+            ..Default::default()
+        };
+        let config = FileMetadataConfig::builder()
+            .add_instrument_configuration(ic.clone())
+            .add_software(sw.clone())
+            .add_scan_settings(ScanSettings {
+                id: "ss1".to_string(),
+                ..Default::default()
+            })
+            .run(run.clone())
+            .spectrum_count_hint(Some(7))
+            .build();
+
+        let (
+            file_description,
+            instrument_configurations,
+            softwares,
+            samples,
+            scan_settings,
+            data_processings,
+            run_out,
+            num_spectra,
+        ) = config.into_parts();
+
+        assert_eq!(file_description, FileDescription::default());
+        assert_eq!(instrument_configurations.get(&3), Some(&ic));
+        assert_eq!(softwares, vec![sw.clone()]);
+        assert!(samples.is_empty());
+        assert_eq!(scan_settings.len(), 1);
+        assert_eq!(scan_settings[0].id, "ss1");
+        assert!(data_processings.is_empty());
+        assert_eq!(run_out, run);
+        assert_eq!(num_spectra, Some(7));
+
+        let rebuilt = FileMetadataConfig::new(
+            file_description,
+            instrument_configurations,
+            softwares,
+            samples,
+            scan_settings,
+            data_processings,
+            run_out,
+            num_spectra,
+        );
+        assert_eq!(rebuilt.softwares(), &vec![sw]);
+        assert_eq!(rebuilt.run_description(), Some(&run));
+        assert_eq!(rebuilt.spectrum_count_hint(), Some(7));
+    }
 }
