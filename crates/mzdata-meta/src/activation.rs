@@ -229,7 +229,7 @@ pub enum DissociationEnergy {
 
 #[cfg(test)]
 mod test {
-    use crate::params::{ControlledVocabulary, ParamCow, ValueRef, Param};
+    use crate::params::{ControlledVocabulary, ParamCow, Param};
 
     use super::*;
 
@@ -289,7 +289,6 @@ mod test {
         );
 
         let p: Param = DissociationEnergyTerm::NormalizedCollisionEnergy(30.0).into();
-        param.value = ValueRef::Empty;
         assert_eq!(
             p,
             param

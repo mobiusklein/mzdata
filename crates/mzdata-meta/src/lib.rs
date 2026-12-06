@@ -46,16 +46,20 @@ use crate::params::{ParamValueParseError, Value, ValueRef, CURIE, ParamDescribed
 
 /// Convert a [`Param`] into a CV term mapping `enum`
 pub trait CvMapped : Sized {
+    /// Create an instance of [`Self`] from a [`CURIE`] if a mapping exists.
     fn from_curie(id: CURIE) -> Option<Self>;
 
+    /// Create an instance of [`Self`] from a [`Param`] if a mapping through its [`mzdata_param::Param::curie`].
     fn from_param(param: &crate::params::Param) -> Option<Self> {
         param.curie().and_then(Self::from_curie)
     }
 
+    /// Get the parent terms of this term, if any
     fn parents(&self) -> Vec<Self>;
 }
 
- pub trait FindTerm: ParamDescribed {
+/// Find [`CvMapped`] instances within a [`ParamDescribed`]
+pub trait FindTerm: ParamDescribed {
     fn find_term<T: CvMapped>(&self) -> Option<T> {
         self.params().iter().flat_map(|v| T::from_param(v)).next()
     }
@@ -280,6 +284,12 @@ macro_rules! cvmap {
         /// These methods are part of the controlled vocabulary mapping
         impl $enum_name {
 
+            pub const fn value(&self) -> &$value_type {
+                match self {
+                    $(Self::$variant(v) => &v,)*
+                }
+            }
+
             /// Retrieve the accession number for this term, independent of its controlled vocabulary
             pub const fn accession(&self) -> $crate::params::AccessionIntCode {
                 match self {
@@ -329,10 +339,11 @@ macro_rules! cvmap {
             }
 
             /// Convert this term into a [`ParamCow`](crate::params::ParamCow) without a value.
-            pub const fn to_param(self) -> $crate::params::ParamCow<'static> {
+            pub fn to_param(self) -> $crate::params::ParamCow<'static> {
+                let val = $crate::params::ValueRef::from(self.value());
                 $crate::params::ParamCow::const_new(
                     self.name(),
-                    $crate::params::ValueRef::Empty,
+                    val,
                     Some(self.accession()),
                     Some(self.controlled_vocabulary()),
                     $crate::params::Unit::Unknown

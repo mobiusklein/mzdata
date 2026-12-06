@@ -113,7 +113,7 @@ crate::cvmap! {
     #[allow(unused)]
     #[doc = "A text-based schema that defines how native spectrum identifiers are formatted.
     These patterns are often found in mzML-compatible formats."]
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
     /*[[[cog
     import cog
@@ -289,6 +289,7 @@ impl NativeSpectrumIDFormat {
                 .parser
                 .capture_names()
                 .enumerate()
+                .skip(1)
                 .map(|(i, name)| {
                     let m = if let Some(name_) = name {
                         hits.name(name_).unwrap()
@@ -338,6 +339,10 @@ impl NativeSpectrumIDFormat {
             }
         }
         Ok(buffer)
+    }
+
+    pub fn field_names(&self) -> &[Option<String>] {
+        &self.field_names
     }
 }
 
@@ -597,6 +602,17 @@ pub enum SpectrumType {
     #[doc = "absorption spectrum - A plot of the relative intensity of electromagnetic radiation absorbed by atoms or molecules when excited."]
     AbsorptionSpectrum,
 }
+
+impl CvMapped for SpectrumType {
+    fn from_curie(id: CURIE) -> Option<Self> {
+        Self::from_curie(&id)
+    }
+
+    fn parents(&self) -> Vec<Self> {
+        self.parents()
+    }
+}
+
 #[doc = r" These methods are part of the controlled vocabulary mapping"]
 impl SpectrumType {
     #[doc = r" Retrieve the accession number for this term, independent of its controlled vocabulary"]

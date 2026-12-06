@@ -92,7 +92,7 @@ impl DataProcessing {
 }
 
 /// A root type for data transformations
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum DataTransformationAction {
     FormatConversion(FormatConversion),
     DataProcessingAction(DataProcessingAction),
@@ -106,7 +106,7 @@ impl Display for DataTransformationAction {
 }
 
 /// A compile time checkable list mapping to [`MS:1000543|data processing action`](http://purl.obolibrary.org/obo/MS_1000543)
-#[derive(Debug, Clone, Copy, PartialEq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DataProcessingAction {
     Deisotoping,
     ChargeDeconvolution,
@@ -193,7 +193,7 @@ impl DataProcessingAction {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FormatConversion {
     ConversionToMzML,
     ConversionToMzMLb,
