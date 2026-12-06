@@ -1337,7 +1337,11 @@ impl<C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFro
             let bin = quick_xml::escape::unescape(&decoded)
                 .map_err(|e| MzMLParserError::XMLError(state, e.into()))?;
 
-            self.current_array.set_data(Bytes::from(bin.as_bytes()), self.current_array.compression);
+            self.current_array
+                .set_data(Bytes::from(bin.as_bytes()), self.current_array.compression)
+                .map_err(|e| {
+                    MzMLParserError::ArrayDecodingError(state, self.current_array.name.clone(), e)
+                })?;
         }
         Ok(state)
     }

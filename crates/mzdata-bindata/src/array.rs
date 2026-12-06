@@ -220,8 +220,17 @@ impl<'transient, 'lifespan: 'transient> DataArray {
     pub fn set_data(&mut self, data_buffer: Bytes, encoding: BinaryCompressionType) -> Result<usize, ArrayRetrievalError> {
         self.compression = encoding;
         self.item_count = None;
-        self.data = data_buffer;
-        Ok(self.data.len())
+        if matches!(encoding, BinaryCompressionType::Decoded) {
+            self.set_buffer_of_type(data_buffer)?;
+            if self.data.len() % self.dtype().size_of() != 0 {
+                Err(ArrayRetrievalError::DataTypeSizeMismatch)
+            } else {
+                Ok(self.data.len())
+            }
+        } else {
+            self.data = data_buffer;
+            Ok(self.data.len())
+        }
     }
 
     /// Directly set the data buffer from a slice of a [`Pod`] type, copying it.
