@@ -45,6 +45,87 @@ mod test {
 
     const READ_INTO_MGF: &[u8] = b"BEGIN IONS\nTITLE=charged\nPEPMASS=400\n100 10 2\nEND IONS\nBEGIN IONS\nTITLE=centroid\nPEPMASS=500\n200 20\nEND IONS\nBEGIN IONS\nTITLE=charged again\nPEPMASS=600\n300 30 3\nEND IONS\nBEGIN IONS\nTITLE=empty\nPEPMASS=700\nEND IONS\n";
 
+    const COMMENTED_MGF: &[u8] = b"# Mascot Distiller\n; peak list\nMASS=Monoisotopic\n! comment\n/ comment\nBEGIN IONS\nTITLE=first\nPEPMASS=400\n100 10\nEND IONS\n# between spectra\nBEGIN IONS\nTITLE=second\nPEPMASS=500\n200 20\nEND IONS\n";
+    const UNCOMMENTED_MGF: &[u8] = b"MASS=Monoisotopic\nBEGIN IONS\nTITLE=first\nPEPMASS=400\n100 10\nEND IONS\nBEGIN IONS\nTITLE=second\nPEPMASS=500\n200 20\nEND IONS\n";
+    const PEAKLESS_MGF: &[u8] = b"BEGIN IONS\nTITLE=first\nPEPMASS=400\n100 10\nEND IONS\nBEGIN IONS\nTITLE=no peaks\nPEPMASS=500\nEND IONS\nBEGIN IONS\nEND IONS\nBEGIN IONS\nTITLE=last\nPEPMASS=600\n300 30\n310 31\nEND IONS\n";
+
+    fn check_peakless(spectra: &[crate::spectrum::MultiLayerSpectrum]) {
+        let ids: Vec<&str> = spectra.iter().map(|s| s.id()).collect();
+        assert_eq!(ids, ["first", "no peaks", "last"]);
+        let indices: Vec<usize> = spectra.iter().map(|s| s.index()).collect();
+        assert_eq!(indices, [0, 1, 2]);
+        let peaks: Vec<usize> = spectra.iter().map(|s| s.peaks().len()).collect();
+        assert_eq!(peaks, [1, 0, 2]);
+        for (spectrum, mz) in spectra.iter().zip([400.0, 500.0, 600.0]) {
+            let precursors = &spectrum.description().precursor;
+            assert_eq!(precursors.len(), 1, "{}", spectrum.id());
+            assert_eq!(precursors[0].ions[0].mz, mz);
+        }
+    }
+
+    #[test]
+    fn test_comments_outside_spectra_are_skipped() {
+        for level in [
+            DetailLevel::Full,
+            DetailLevel::Lazy,
+            DetailLevel::MetadataOnly,
+        ] {
+            let mut reader = MGFReader::new(io::Cursor::new(COMMENTED_MGF));
+            let mut reference = MGFReader::new(io::Cursor::new(UNCOMMENTED_MGF));
+            reader.set_detail_level(level);
+            reference.set_detail_level(level);
+            let spectra: Vec<_> = reader.collect();
+            let expected: Vec<_> = reference.collect();
+            assert_eq!(expected.len(), 2);
+            assert_eq!(spectra.len(), expected.len());
+            for (spectrum, expected) in spectra.iter().zip(expected.iter()) {
+                assert_eq!(spectrum.description, expected.description);
+                assert_eq!(spectrum.peaks, expected.peaks);
+            }
+        }
+
+        let mut reader = MGFReader::new(io::Cursor::new(COMMENTED_MGF));
+        let mut spectrum = crate::spectrum::MultiLayerSpectrum::default();
+        reader.read_into(&mut spectrum).unwrap();
+        assert_eq!(spectrum.id(), "first");
+    }
+
+    #[test]
+    fn test_unknown_line_before_first_spectrum_is_an_error() {
+        let mgf = b"not an MGF line\nBEGIN IONS\nTITLE=first\n100 10\nEND IONS\n";
+        let mut reader = MGFReader::new(io::Cursor::new(mgf));
+        let mut spectrum = crate::spectrum::MultiLayerSpectrum::default();
+        let err = reader.read_into(&mut spectrum).unwrap_err();
+        assert!(matches!(err, MGFError::MalformedHeaderLine(_)), "{err}");
+
+        let mgf = b"BEGIN IONS\nTITLE=first\n# comment\n100 10\nEND IONS\n";
+        let mut reader = MGFReader::new(io::Cursor::new(mgf));
+        let err = reader.read_into(&mut spectrum).unwrap_err();
+        assert!(matches!(err, MGFError::MalformedHeaderLine(_)), "{err}");
+    }
+
+    #[test]
+    fn test_peakless_spectrum_is_not_merged_into_the_next() {
+        let spectra: Vec<_> = MGFReader::new(io::Cursor::new(PEAKLESS_MGF)).collect();
+        check_peakless(&spectra);
+
+        let mut reader = MGFReader::new(io::Cursor::new(PEAKLESS_MGF));
+        let mut spectrum = crate::spectrum::MultiLayerSpectrum::default();
+        for expected in spectra.iter() {
+            reader.read_into(&mut spectrum).unwrap();
+            assert_eq!(spectrum.description, expected.description);
+            assert_eq!(spectrum.peaks, expected.peaks);
+        }
+
+        let mut reader = MGFReader::new_indexed(io::Cursor::new(PEAKLESS_MGF));
+        assert_eq!(reader.len(), 3);
+        let scan = reader.get_spectrum_by_id("no peaks").unwrap();
+        assert!(scan.peaks().is_empty());
+        assert_eq!(scan.description().precursor.len(), 1);
+        let scan = reader.get_spectrum_by_index(2).unwrap();
+        assert_eq!(scan.id(), "last");
+    }
+
     #[test]
     fn test_read_into_replaces_spectrum() {
         use crate::spectrum::{BinaryArrayMap, MultiLayerSpectrum};
@@ -514,6 +595,23 @@ mod test {
                 }
             }
             Ok(())
+        }
+
+        #[tokio::test]
+        async fn test_comments_and_peakless_spectra() {
+            let mut reader = AsyncMGFReader::new(io::Cursor::new(COMMENTED_MGF)).await;
+            let mut ids = Vec::new();
+            while let Some(scan) = reader.read_next().await {
+                ids.push(scan.id().to_string());
+            }
+            assert_eq!(ids, ["first", "second"]);
+
+            let mut reader = AsyncMGFReader::new(io::Cursor::new(PEAKLESS_MGF)).await;
+            let mut spectra = Vec::new();
+            while let Some(scan) = reader.read_next().await {
+                spectra.push(scan);
+            }
+            check_peakless(&spectra);
         }
 
         #[tokio::test]
