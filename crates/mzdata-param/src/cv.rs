@@ -137,6 +137,10 @@ pub struct MSTerm {
 }
 
 impl MSTerm {
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
     /// Get the [`CURIE`] for this term
     #[inline(always)]
     pub fn accession(&self) -> CURIE {

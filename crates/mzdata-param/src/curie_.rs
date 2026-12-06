@@ -4,6 +4,7 @@ use super::*;
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "cv", derive(bincode::Encode, bincode::Decode))]
+#[non_exhaustive]
 #[repr(u8)]
 pub enum ControlledVocabulary {
     /// The PSI-MS Controlled Vocabulary [https://www.ebi.ac.uk/ols4/ontologies/ms](https://www.ebi.ac.uk/ols4/ontologies/ms)
@@ -242,7 +243,7 @@ impl<'a> ControlledVocabulary {
 
 /// An error describing a failure to map a controlled vocabulary identifier
 /// to a known namespace
-#[derive(Debug, Clone, Error)]
+#[derive(Debug, Clone, Error, PartialEq)]
 pub enum ControlledVocabularyResolutionError {
     /// The namespace prefix (e.g. `"MS"`) was not one of the recognized [`ControlledVocabulary`] values.
     #[error("Unrecognized controlled vocabulary {0}")]
@@ -419,7 +420,7 @@ impl<T: ParamLike> PartialEq<T> for CURIE {
     }
 }
 
-#[derive(Debug, Error)]
+#[derive(Debug, Error, PartialEq, Clone)]
 pub enum CURIEParsingError {
     /// Indicates that the controlled vocabulary wasn't recognized, even
     /// if it is perfectly valid, we just don't cover it.
