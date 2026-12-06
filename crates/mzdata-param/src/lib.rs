@@ -310,6 +310,16 @@ pub trait ParamDescribedRead {
         self.params().iter().find(|&param| param.name == name)
     }
 
+    /// Find the **all** [`Param`] whose [`CURIE`] matches `curie`
+    fn get_params_by_curie(&self, curie: &CURIE) -> impl Iterator<Item = &Param> {
+        self.params().iter().filter(move |&param| curie == param)
+    }
+
+    /// Check if a [`Param`] with `curie` exists in the parameter list
+    fn has_param(&self, curie: &CURIE) -> bool {
+        self.get_param_by_curie(curie).is_some()
+    }
+
     /// Find the first [`Param`] whose [`CURIE`] matches `curie`
     fn get_param_by_curie(&self, curie: &CURIE) -> Option<&Param> {
         self.params().iter().find(|&param| curie == param)
@@ -363,6 +373,13 @@ pub trait ParamDescribed {
         self.params_mut().remove(index)
     }
 
+    /// Remove the first [`Param`] with `curie` from the entity.
+    fn remove_param_by_curie(&mut self, curie: &CURIE) -> Option<Param> {
+        let p = self.params_mut();
+        let i = p.iter().position(|v| curie == v)?;
+        Some(p.remove(i))
+    }
+
     /// Find the first [`Param`] whose name matches `name`
     fn get_param_by_name(&self, name: &str) -> Option<&Param> {
         self.params().iter().find(|&param| param.name == name)
@@ -371,6 +388,16 @@ pub trait ParamDescribed {
     /// Find the first [`Param`] whose [`CURIE`] matches `curie`
     fn get_param_by_curie(&self, curie: &CURIE) -> Option<&Param> {
         self.params().iter().find(|&param| curie == param)
+    }
+
+    /// Find the **all** [`Param`] whose [`CURIE`] matches `curie`
+    fn get_params_by_curie(&self, curie: &CURIE) -> impl Iterator<Item = &Param> {
+        self.params().iter().filter(move |&param| curie == param)
+    }
+
+    /// Check if a [`Param`] with `curie` exists in the parameter list
+    fn has_param(&self, curie: &CURIE) -> bool {
+        self.get_param_by_curie(curie).is_some()
     }
 
     /// Find the first [`Param`] whose [`Param::accession`] matches `accession`
@@ -598,7 +625,7 @@ mod test {
         assert_eq!(term.name.as_ref(), "ms level");
         let parents_of = CVTraversal::parents_of(cv, term.curie()).unwrap();
         let parent = cv
-            .get_by_index(&parents_of.iter().next().unwrap().0)
+            .get_by_index(&parents_of.iter().next().unwrap())
             .unwrap();
         assert_eq!(parent.name.as_ref(), "spectrum attribute");
     }
