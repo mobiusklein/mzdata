@@ -240,19 +240,22 @@ pub trait ParamLike {
     /// Check whether this parameter is drawn from a controlled vocabulary, as opposed to
     /// being a free-text user-defined parameter.
     fn is_controlled(&self) -> bool {
-        self.accession().is_some()
+        self.accession().is_some() && self.controlled_vocabulary().is_some()
     }
 
     /// Build a [`CURIE`] from [`ParamLike::controlled_vocabulary`] and
     /// [`ParamLike::accession`], if both are present.
     fn curie(&self) -> Option<CURIE> {
-        if !self.is_controlled() {
-            None
-        } else {
-            let cv = self.controlled_vocabulary().unwrap();
-            let acc = self.accession().unwrap();
-            // let accession_str = format!("{}:{:07}", cv.prefix(), acc);
-            Some(CURIE::new(cv, acc))
+        match (self.controlled_vocabulary(), self.accession()) {
+            (Some(cv), Some(acc)) => Some(CURIE::new(cv, acc)),
+            (Some(_), None) | (None, Some(_)) => {
+                log::error!(
+                    "ParamLike::curie: Inconsistent state CV {:?} and accession {:?}",
+                    self.controlled_vocabulary(), self.accession()
+                );
+                None
+            },
+            (None, None) => None,
         }
     }
 }
@@ -316,10 +319,8 @@ pub trait ParamDescribedRead {
     ///
     /// This is equivalent to [`ParamDescribed::get_param_by_curie`] on `accession.parse::<CURIE>().unwrap()`
     fn get_param_by_accession(&self, accession: &str) -> Option<&Param> {
-        let (cv, acc_num) = curie_to_num(accession);
-        self.params()
-            .iter()
-            .find(|&param| param.accession == acc_num && param.controlled_vocabulary == cv)
+        let curie = CURIE::from_str(accession).ok()?;
+        self.get_param_by_curie(&curie)
     }
 
     /// Iterate over the encapsulated parameter list
@@ -376,10 +377,8 @@ pub trait ParamDescribed {
     ///
     /// This is equivalent to [`ParamDescribed::get_param_by_curie`] on `accession.parse::<CURIE>().unwrap()`
     fn get_param_by_accession(&self, accession: &str) -> Option<&Param> {
-        let (cv, acc_num) = curie_to_num(accession);
-        self.params()
-            .iter()
-            .find(|&param| param.accession == acc_num && param.controlled_vocabulary == cv)
+        let curie = CURIE::from_str(accession).ok()?;
+        self.get_param_by_curie(&curie)
     }
 
     /// Iterate over the encapsulated parameter list
