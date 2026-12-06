@@ -220,18 +220,7 @@ impl FromStr for Value {
     type Err = ParamValueParseError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        if s.is_empty() {
-            return Ok(Self::Empty);
-        }
-        if let Ok(value) = s.parse::<i64>() {
-            Ok(Self::Int(value))
-        } else if let Ok(value) = s.parse::<f64>() {
-            Ok(Self::Float(value))
-        } else if let Ok(value) = s.parse::<bool>() {
-            Ok(Self::Boolean(value))
-        } else {
-            Ok(Self::String(s.to_string()))
-        }
+        Ok(Self::wrap(s))
     }
 }
 
@@ -245,7 +234,6 @@ impl Display for Value {
             Value::Empty => f.write_str(""),
             Value::Boolean(v) => v.fmt(f),
             Value::List(v) => {
-                f.write_str("[ ")?;
                 if let Some(vi) = v.first() {
                     vi.fmt(f)?;
                 }
@@ -253,7 +241,7 @@ impl Display for Value {
                     f.write_str(", ")?;
                     vi.fmt(f)?;
                 }
-                f.write_str(" ]")
+                Ok(())
             }
         }
     }
@@ -299,6 +287,8 @@ impl Value {
             Self::Int(value)
         } else if let Ok(value) = s.parse::<f64>() {
             Self::Float(value)
+        } else if let Ok(value) = s.parse::<bool>() {
+            Self::Boolean(value)
         } else {
             Self::String(s.to_string())
         }

@@ -122,6 +122,8 @@ impl PartialEq<bool> for ValueRef<'_> {
     }
 }
 
+/// [`ValueRef`] may be converted from a string using [`FromStr`], though because it cannot
+/// borrow from the source string, it must make a copy, unlike [`ValueRef::new`].
 impl FromStr for ValueRef<'_> {
     type Err = ParamValueParseError;
 
