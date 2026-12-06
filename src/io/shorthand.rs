@@ -470,7 +470,7 @@ macro_rules! mz_read {
                         _ => {
                             return Err(std::io::Error::new(
                                 std::io::ErrorKind::Unsupported,
-                                "{ms_format:?} format is not supported over Stdin",
+                                format!("{ms_format:?} format is not supported over Stdin"),
                             ).into())
                         }
                     }

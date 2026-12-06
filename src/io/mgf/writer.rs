@@ -334,8 +334,8 @@ impl<W: io::Write, C: CentroidLike, D: DeconvolutedCentroidLike, Y: MGFHeaderSty
     crate::delegate_impl_metadata_trait!(file_metadata);
 }
 
-impl<W: io::Write, C: CentroidLike + 'static, D: DeconvolutedCentroidLike + 'static>
-    SpectrumWriter<C, D> for MGFWriterType<W, C, D>
+impl<W: io::Write, C: CentroidLike + 'static, D: DeconvolutedCentroidLike + 'static, Y: MGFHeaderStyle>
+    SpectrumWriter<C, D> for MGFWriterType<W, C, D, Y>
 {
     fn write<S: SpectrumLike<C, D> + 'static>(&mut self, spectrum: &S) -> io::Result<usize> {
         if spectrum.ms_level() != 1 {

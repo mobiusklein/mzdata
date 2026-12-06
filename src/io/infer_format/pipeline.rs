@@ -21,7 +21,7 @@ use crate::io::imzml::ImzMLReaderType;
 #[allow(unused)]
 use crate::io::compression::RestartableGzDecoder;
 #[cfg(feature = "mgf")]
-use crate::io::mgf::{MGFReaderType, MGFWriterType};
+use crate::io::mgf::{MGFReaderType, MGFWriterType, MZDataMGFStyle};
 #[cfg(feature = "mzml")]
 use crate::io::mzml::{MzMLReaderType, MzMLWriterType};
 #[allow(unused)]
@@ -460,8 +460,10 @@ pub trait MassSpectrometryReadWriteProcess<
                     MassSpectrometryFormat::MGF => {
                         let handle = io::BufWriter::new(fs::File::create(&write_path)?);
                         if is_gzip {
+
+
                             let handle = GzEncoder::new(handle, flate2::Compression::best());
-                            let mut writer = MGFWriterType::new(
+                            let mut writer = MGFWriterType::<_, C, D, MZDataMGFStyle>::new(
                                 handle,
                             );
                             writer.copy_metadata_from(&reader);
@@ -469,7 +471,7 @@ pub trait MassSpectrometryReadWriteProcess<
                                 self.transform_writer(reader, reader_format, writer, writer_format)?;
                             self.task(reader, writer)?;
                         } else {
-                            let mut writer = MGFWriterType::new(
+                            let mut writer = MGFWriterType::<_, C, D, MZDataMGFStyle>::new(
                                 handle,
                             );
                             writer.copy_metadata_from(&reader);
@@ -529,7 +531,7 @@ pub trait MassSpectrometryReadWriteProcess<
                     #[cfg(feature = "mgf")]
                     MassSpectrometryFormat::MGF => {
                         let handle = io::BufWriter::new(handle);
-                        let mut writer = MGFWriterType::new(
+                        let mut writer = MGFWriterType::<_, C, D, MZDataMGFStyle>::new(
                             handle,
                         );
                         writer.copy_metadata_from(&reader);
