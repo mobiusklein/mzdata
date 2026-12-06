@@ -24,6 +24,24 @@ macro_rules! units {
                 }
             }
 
+            /// Get the CV-defined name of the [`Unit`]
+            pub const fn name(&self) -> Option<&'static str> {
+                let v = self.for_param().0;
+                if v.is_empty() {
+                    return Some(v)
+                } else {
+                    None
+                }
+            }
+
+            /// Get the [`ControlledVocabulary`] of the [`Unit`]
+            pub const fn controlled_vocabulary(&self) -> Option<crate::ControlledVocabulary> {
+                match self.to_curie() {
+                    Some(c) => Some(c.controlled_vocabulary),
+                    None => None
+                }
+            }
+
             /// Look up a [`Unit`] by its CV term name (e.g. `"minute"`). Returns
             /// [`Unit::Unknown`] if unrecognized.
             pub const fn from_name(name: &str) -> Unit {
