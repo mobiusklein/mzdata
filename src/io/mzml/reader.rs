@@ -1336,7 +1336,8 @@ impl<C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFro
                 .map_err(|e| MzMLParserError::XMLError(state, e.into()))?;
             let bin = quick_xml::escape::unescape(&decoded)
                 .map_err(|e| MzMLParserError::XMLError(state, e.into()))?;
-            self.current_array.data = Bytes::from(bin.as_bytes());
+
+            self.current_array.set_data(Bytes::from(bin.as_bytes()), self.current_array.compression);
         }
         Ok(state)
     }
@@ -2526,7 +2527,7 @@ mod test {
                     assert_eq!(actual.compression, array.compression);
                     assert_eq!(actual.unit, array.unit);
                     assert_eq!(actual.params, array.params);
-                    assert!(actual.data == array.data);
+                    assert!(actual.data() == array.data());
                 }
             }
         }
@@ -2887,7 +2888,7 @@ mod test {
             .iter()
             .for_each(|(_, v)| {
                 assert!(matches!(v.compression, BinaryCompressionType::Zlib));
-                assert!(v.data.is_empty());
+                assert!(v.data().is_empty());
             });
 
         Ok(())
@@ -2913,7 +2914,7 @@ mod test {
                 for (name, expected) in expected.iter() {
                     let actual = actual.get(name).unwrap();
                     assert!(
-                        actual.data == expected.data,
+                        actual.data() == expected.data(),
                         "array {name:?}, detail {level:?}"
                     );
                     assert_eq!(actual.dtype, expected.dtype);

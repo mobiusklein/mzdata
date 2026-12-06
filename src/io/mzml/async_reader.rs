@@ -1167,7 +1167,7 @@ mod test {
                     assert_eq!(actual.compression, array.compression);
                     assert_eq!(actual.unit, array.unit);
                     assert_eq!(actual.params, array.params);
-                    assert!(actual.data == array.data);
+                    assert!(actual.data() == array.data());
                 }
             }
         }
@@ -1216,7 +1216,7 @@ mod test {
                 for (name, expected) in expected.iter() {
                     let actual = actual.get(name).unwrap();
                     assert!(
-                        actual.data == expected.data,
+                        actual.data() == expected.data(),
                         "array {name:?}, detail {level:?}"
                     );
                     assert_eq!(actual.dtype, expected.dtype);

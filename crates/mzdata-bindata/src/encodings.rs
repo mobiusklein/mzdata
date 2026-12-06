@@ -1306,8 +1306,11 @@ impl BinaryDataArrayType {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum BinaryCompressionType {
     /// The data are not compressed, but are base64 encoded and not ready for native use.
-    #[default]
     NoCompression,
+
+    /// The data are completely decoded in native byte order
+    #[default]
+    Decoded,
 
     /// A well known, widely available general-purpose compressor codec with many implementations. Always
     /// available, but several backends with differing speed and size tradeoffs are available under different
@@ -1350,8 +1353,6 @@ pub enum BinaryCompressionType {
     /// and the starting point. It is sometimes more accurate than [`BinaryCompressionType::LinearPrediction`]. Like [`BinaryCompressionType::LinearPrediction`],
     /// it does not do any actual compression. It was meant for use with mzMLb, which compresses the entire container. Only suitable for float64 data.
     DeltaPrediction,
-    /// The data are completely decoded in native byte order
-    Decoded,
     /// A newer general-purpose codec that is not widely used in mzML but very popular in other applications.
     /// Much faster and often better compression compared to `zlib`.
     ///
@@ -1400,6 +1401,10 @@ impl BinaryCompressionType {
         Self::NumpressSLOF,
         #[cfg(feature = "numpress")]
         Self::NumpressSLOFZlib,
+        #[cfg(feature = "numpress")]
+        Self::NumpressPIC,
+        #[cfg(feature = "numpress")]
+        Self::NumpressPICZlib,
 
         #[cfg(feature = "zstd")]
         Self::Zstd,
@@ -1414,6 +1419,8 @@ impl BinaryCompressionType {
         Self::NumpressLinearZstd,
         #[cfg(all(feature = "zstd", feature = "numpress"))]
         Self::NumpressSLOFZstd,
+        #[cfg(all(feature = "zstd", feature = "numpress"))]
+        Self::NumpressPICZstd,
     ];
 
     /// Generate a user-understandable message about why a compression conversion operation failed
@@ -1775,7 +1782,7 @@ pub fn linear_prediction_encoding<F: Num + Copy + Mul<F> + AddAssign>(
     values: &mut [F],
 ) -> &mut [F] {
     let n = values.len();
-    if n < 3 {
+    if n < 2 {
         return values;
     }
     let offset = values[1];
@@ -1784,7 +1791,7 @@ pub fn linear_prediction_encoding<F: Num + Copy + Mul<F> + AddAssign>(
     let two = F::one() + F::one();
 
     values
-        .iter_mut()
+        .iter_mut().skip(2)
         .fold((prev1, prev2), |(prev1, prev2), val| {
             *val += offset - two * prev1 + prev2;
             let tmp = prev1;

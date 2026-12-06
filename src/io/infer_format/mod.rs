@@ -253,7 +253,7 @@ mod test {
                     assert_eq!(actual.compression, expected.compression);
                     assert_eq!(actual.unit, expected.unit);
                     assert_eq!(actual.params, expected.params);
-                    assert_eq!(actual.data, expected.data);
+                    assert_eq!(actual.data(), expected.data());
                 }
             }
         }

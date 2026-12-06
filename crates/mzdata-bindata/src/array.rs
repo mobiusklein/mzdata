@@ -47,7 +47,7 @@ use super::encodings::{
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct DataArray {
     /// The raw data of the array, stored in a variety of states controlled by [`Self::Compression`], as native bytes
-    pub data: Bytes,
+    pub(crate) data: Bytes,
     /// The *kind* of data stored in the array, as in bit-width primitive types
     pub dtype: BinaryDataArrayType,
     /// How [`Self::data`] is encoded and compressed.
@@ -217,6 +217,13 @@ impl<'transient, 'lifespan: 'transient> DataArray {
         Ok(self.data.len())
     }
 
+    pub fn set_data(&mut self, data_buffer: Bytes, encoding: BinaryCompressionType) -> Result<usize, ArrayRetrievalError> {
+        self.compression = encoding;
+        self.item_count = None;
+        self.data = data_buffer;
+        Ok(self.data.len())
+    }
+
     /// Directly set the data buffer from a slice of a [`Pod`] type, copying it.
     ///
     /// This will return an error if `std::mem::size_of::<T>()` is not equal to
@@ -302,6 +309,7 @@ impl<'transient, 'lifespan: 'transient> DataArray {
         if values.len() % self.dtype.size_of() != 0 {
             Err(ArrayRetrievalError::DataTypeSizeMismatch)
         } else {
+            self.item_count = None;
             self.data.extend_from_slice(values);
             Ok(())
         }
@@ -318,10 +326,14 @@ impl<'transient, 'lifespan: 'transient> DataArray {
         if mem::size_of::<T>() != self.dtype.size_of() {
             return Err(ArrayRetrievalError::DataTypeSizeMismatch)
         }
+        self.decode_and_store()?;
+        let mut n = 0usize;
         for val in iter.into_iter() {
             let vb = bytemuck::bytes_of(&val);
             self.data.extend_from_slice(vb);
+            n += 1;
         }
+        self.item_count = self.item_count.and_then(|v| v.checked_add(n));
         Ok(())
     }
 
@@ -341,17 +353,29 @@ impl<'transient, 'lifespan: 'transient> DataArray {
     /// This method will panic if compression fails for any reason, or if an unsupported
     /// compression method is requested. Some compression methods are only available if
     /// appropriate features are enabled.
+    ///
+    /// Some encodings are specifically not supported in this method as they do not imply
+    /// a compression, but a transformation of the data prior to external compression:
+    /// - [`BinaryCompressionType::LinearPrediction`]
+    /// - [`BinaryCompressionType::DeltaPrediction`]
     pub fn encode_bytestring(&self, compression: BinaryCompressionType) -> Bytes {
-        if self.compression == compression {
+        self.try_encode_bytestring(compression).unwrap()
+    }
+
+    pub fn try_encode_bytestring(&self, compression: BinaryCompressionType) -> Result<Bytes, ArrayRetrievalError> {
+                if self.compression == compression {
             log::trace!("Fast-path encoding {}:{}", self.name, self.dtype);
-            return self.data.clone();
+            return Ok(self.data.clone());
         }
         let bytestring = match self.compression {
             BinaryCompressionType::Decoded => Cow::Borrowed(self.data.as_slice()),
             _ => self.decode().expect("Failed to decode binary data"),
         };
-        match compression {
-            BinaryCompressionType::Decoded => panic!("Should never happen"),
+        let payload = match compression {
+            BinaryCompressionType::Decoded => {
+                log::debug!("Attempting to `DataArray::encode_bytestring` as `Decoded`");
+                self.data.clone()
+            },
             BinaryCompressionType::Zlib => {
                 let compressed = Self::compress_zlib(&bytestring);
                 base64_simd::STANDARD.encode_type::<Bytes>(&compressed)
@@ -365,25 +389,53 @@ impl<'transient, 'lifespan: 'transient> DataArray {
                     panic!("Cannot Numpress non-float64 data!");
                 }
                 if bytestring.is_empty() {
-                    return base64_simd::STANDARD.encode_type::<Bytes>(&bytestring)
+                    base64_simd::STANDARD.encode_type::<Bytes>(&bytestring)
+                } else {
+                    let compressed =
+                        Self::compress_numpress_linear(bytemuck::cast_slice(&bytestring))?;
+                    base64_simd::STANDARD.encode_type::<Bytes>(&compressed)
                 }
-                let compressed =
-                    Self::compress_numpress_linear(bytemuck::cast_slice(&bytestring)).unwrap();
-                base64_simd::STANDARD.encode_type::<Bytes>(&compressed)
             }
             #[cfg(feature = "numpress")]
             BinaryCompressionType::NumpressSLOF => {
                 let compressed = match self.dtype {
                     BinaryDataArrayType::Float32 => {
-                        Self::compress_numpress_slof(bytemuck::cast_slice::<u8, f32>(&bytestring)).unwrap()
+                        Self::compress_numpress_slof(bytemuck::cast_slice::<u8, f32>(&bytestring))?
                     },
                     BinaryDataArrayType::Float64 => {
-                        Self::compress_numpress_slof(bytemuck::cast_slice::<u8, f64>(&bytestring)).unwrap()
+                        Self::compress_numpress_slof(bytemuck::cast_slice::<u8, f64>(&bytestring))?
                     },
                     _ => {
-                        panic!("Cannot Numpress non-float data!");
+                        return Err(ArrayRetrievalError::DecompressionError(format!("NumpressSLOF only supports floating point values")))
                     }
                 };
+                base64_simd::STANDARD.encode_type::<Bytes>(&compressed)
+            }
+            #[cfg(feature = "numpress")]
+            BinaryCompressionType::NumpressPIC => {
+                let compressed = Self::compress_numpress_pic(&bytestring, self.dtype)
+                    .inspect_err(|e| {
+                        log::error!("Failed to compress buffer with numpress: {e}");
+                    })?;
+                base64_simd::STANDARD.encode_type::<Bytes>(&compressed)
+            }
+            #[cfg(feature = "numpress")]
+            BinaryCompressionType::NumpressPICZlib => {
+                let compressed = Self::compress_numpress_pic(&bytestring, self.dtype)
+                    .inspect_err(|e| {
+                        log::error!("Failed to compress buffer with numpress: {e}");
+                    })?;
+                let compressed = Self::compress_zlib(&compressed);
+                base64_simd::STANDARD.encode_type::<Bytes>(&compressed)
+            }
+            #[cfg(all(feature = "numpress", feature = "zstd"))]
+            BinaryCompressionType::NumpressPICZstd => {
+                let compressed = Self::compress_numpress_pic(&bytestring, self.dtype)
+                    .inspect_err(|e| {
+                        log::error!("Failed to compress buffer with numpress: {e}");
+                    })?;
+                let compressed =
+                    Self::compress_zstd(&compressed, BinaryDataArrayType::Unknown, false);
                 base64_simd::STANDARD.encode_type::<Bytes>(&compressed)
             }
             #[cfg(feature = "numpress")]
@@ -393,15 +445,15 @@ impl<'transient, 'lifespan: 'transient> DataArray {
                 }
                 if bytestring.is_empty() {
                     let compressed = Self::compress_zlib(&bytestring);
-                    return base64_simd::STANDARD.encode_type::<Bytes>(&compressed)
+                    base64_simd::STANDARD.encode_type::<Bytes>(&compressed)
+                } else {
+                    let compressed = Self::compress_numpress_linear(bytemuck::cast_slice(&bytestring))
+                        .inspect_err(|e| {
+                            log::error!("Failed to compress buffer with numpress: {e}");
+                        })?;
+                    let compressed = Self::compress_zlib(&compressed);
+                    base64_simd::STANDARD.encode_type::<Bytes>(&compressed)
                 }
-                let compressed = Self::compress_numpress_linear(bytemuck::cast_slice(&bytestring))
-                    .inspect_err(|e| {
-                        log::error!("Failed to compress buffer with numpress: {e}");
-                    })
-                    .unwrap();
-                let compressed = Self::compress_zlib(&compressed);
-                base64_simd::STANDARD.encode_type::<Bytes>(&compressed)
             }
             #[cfg(all(feature = "numpress", feature = "zstd"))]
             BinaryCompressionType::NumpressLinearZstd => {
@@ -410,55 +462,57 @@ impl<'transient, 'lifespan: 'transient> DataArray {
                 }
                 if bytestring.is_empty() {
                     let compressed = Self::compress_zstd(&bytestring, BinaryDataArrayType::Unknown, false);
-                    return base64_simd::STANDARD.encode_type::<Bytes>(&compressed)
+                    base64_simd::STANDARD.encode_type::<Bytes>(&compressed)
+                } else {
+                    let compressed = Self::compress_numpress_linear(bytemuck::cast_slice(&bytestring))
+                        .inspect_err(|e| {
+                            log::error!("Failed to compress buffer with numpress: {e}");
+                        })?;
+                    let compressed = Self::compress_zstd(&compressed, BinaryDataArrayType::Unknown, false);
+                    base64_simd::STANDARD.encode_type::<Bytes>(&compressed)
                 }
-                let compressed = Self::compress_numpress_linear(bytemuck::cast_slice(&bytestring))
-                    .inspect_err(|e| {
-                        log::error!("Failed to compress buffer with numpress: {e}");
-                    })
-                    .unwrap();
-                let compressed = Self::compress_zstd(&compressed, BinaryDataArrayType::Unknown, false);
-                base64_simd::STANDARD.encode_type::<Bytes>(&compressed)
             }
             #[cfg(feature = "numpress")]
             BinaryCompressionType::NumpressSLOFZlib => {
                 if bytestring.is_empty() {
                     let bytestring = Self::compress_zlib(&bytestring);
-                    return base64_simd::STANDARD.encode_type::<Bytes>(&bytestring)
+                    base64_simd::STANDARD.encode_type::<Bytes>(&bytestring)
+                } else {
+                    let compressed = match self.dtype {
+                        BinaryDataArrayType::Float32 => {
+                            Self::compress_numpress_slof(bytemuck::cast_slice::<u8, f32>(&bytestring))?
+                        },
+                        BinaryDataArrayType::Float64 => {
+                            Self::compress_numpress_slof(bytemuck::cast_slice::<u8, f64>(&bytestring))?
+                        },
+                        _ => {
+                            return Err(ArrayRetrievalError::DecompressionError("NumpressSLOF only supports floats".into()))
+                        }
+                    };
+                    let bytestring = Self::compress_zlib(&compressed);
+                    base64_simd::STANDARD.encode_type::<Bytes>(&bytestring)
                 }
-                let compressed = match self.dtype {
-                    BinaryDataArrayType::Float32 => {
-                        Self::compress_numpress_slof(bytemuck::cast_slice::<u8, f32>(&bytestring)).unwrap()
-                    },
-                    BinaryDataArrayType::Float64 => {
-                        Self::compress_numpress_slof(bytemuck::cast_slice::<u8, f64>(&bytestring)).unwrap()
-                    },
-                    _ => {
-                        panic!("Cannot Numpress non-float data!");
-                    }
-                };
-                let bytestring = Self::compress_zlib(&compressed);
-                base64_simd::STANDARD.encode_type::<Bytes>(&bytestring)
             }
             #[cfg(all(feature = "numpress", feature = "zstd"))]
             BinaryCompressionType::NumpressSLOFZstd => {
                 if bytestring.is_empty() {
                     let bytestring = Self::compress_zstd(&bytestring, BinaryDataArrayType::Unknown, false);
-                    return base64_simd::STANDARD.encode_type::<Bytes>(&bytestring)
+                    base64_simd::STANDARD.encode_type::<Bytes>(&bytestring)
+                } else {
+                    let compressed = match self.dtype {
+                        BinaryDataArrayType::Float32 => {
+                            Self::compress_numpress_slof(bytemuck::cast_slice::<u8, f32>(&bytestring))?
+                        },
+                        BinaryDataArrayType::Float64 => {
+                            Self::compress_numpress_slof(bytemuck::cast_slice::<u8, f64>(&bytestring))?
+                        },
+                        _ => {
+                            return Err(ArrayRetrievalError::DecompressionError("NumpressSLOF only supports floats".into()))
+                        }
+                    };
+                    let bytestring = Self::compress_zstd(&compressed, BinaryDataArrayType::Unknown, false);
+                    base64_simd::STANDARD.encode_type::<Bytes>(&bytestring)
                 }
-                let compressed = match self.dtype {
-                    BinaryDataArrayType::Float32 => {
-                        Self::compress_numpress_slof(bytemuck::cast_slice::<u8, f32>(&bytestring)).unwrap()
-                    },
-                    BinaryDataArrayType::Float64 => {
-                        Self::compress_numpress_slof(bytemuck::cast_slice::<u8, f64>(&bytestring)).unwrap()
-                    },
-                    _ => {
-                        panic!("Cannot Numpress non-float data!");
-                    }
-                };
-                let bytestring = Self::compress_zstd(&compressed, BinaryDataArrayType::Unknown, false);
-                base64_simd::STANDARD.encode_type::<Bytes>(&bytestring)
             }
             #[cfg(feature = "zstd")]
             BinaryCompressionType::Zstd => {
@@ -481,9 +535,10 @@ impl<'transient, 'lifespan: 'transient> DataArray {
                 base64_simd::STANDARD.encode_type::<Bytes>(&compressed)
             }
             _ => {
-                panic!("Compresion type {:?} is unsupported", compression)
+                panic!("Compresion type {:?} is unsupported in `encode_bytestring`", compression)
             }
-        }
+        };
+        Ok(payload)
     }
 
     /// Decode the compressed data, if needed, and store that buffer in `self.data`. After
@@ -618,6 +673,27 @@ impl<'transient, 'lifespan: 'transient> DataArray {
             }
 
             #[cfg(feature = "numpress")]
+            BinaryCompressionType::NumpressPIC => {
+                let bytestring = base64_decode!();
+                Self::decompress_numpress_pic(&bytestring, self.dtype)
+            }
+
+            #[cfg(feature = "numpress")]
+            BinaryCompressionType::NumpressPICZlib => {
+                let bytestring = base64_decode!();
+                let bytestring = Self::decompress_zlib(&bytestring);
+                Self::decompress_numpress_pic(&bytestring, self.dtype)
+            }
+
+            #[cfg(all(feature = "numpress", feature = "zstd"))]
+            BinaryCompressionType::NumpressPICZstd => {
+                let bytestring = base64_decode!();
+                let bytestring =
+                    Self::decompress_zstd(&bytestring, BinaryDataArrayType::Unknown, false);
+                Self::decompress_numpress_pic(&bytestring, self.dtype)
+            }
+
+            #[cfg(feature = "numpress")]
             BinaryCompressionType::NumpressLinearZlib => match self.dtype {
                 BinaryDataArrayType::Float64 => {
                     let bytestring = base64_decode!();
@@ -740,7 +816,7 @@ impl<'transient, 'lifespan: 'transient> DataArray {
             Ok(())
         } else {
             self.item_count = self.data_len().ok().and_then(|n| n.try_into().ok());
-            let bytes = self.encode_bytestring(compression);
+            let bytes = self.try_encode_bytestring(compression)?;
             self.data = bytes;
             self.compression = compression;
             Ok(())
@@ -826,7 +902,11 @@ impl<'transient, 'lifespan: 'transient> DataArray {
                     self.set_buffer_of_type(recast)
                 }
             }
-            _ => Ok(0),
+            BinaryDataArrayType::ASCII | BinaryDataArrayType::Unknown => {
+                let view  = self.decode()?.to_vec();
+                self.dtype = dtype;
+                self.set_buffer_of_type(view)
+            },
         }?;
         self.compression = BinaryCompressionType::Decoded;
         Ok(z)
@@ -853,6 +933,10 @@ impl<'transient, 'lifespan: 'transient> DataArray {
     /// Set the identifier referencing a [`DataProcessing`](crate::meta::DataProcessing)
     pub fn set_data_processing_reference(&mut self, data_processing_reference: Option<Box<str>>) {
         self.data_processing_reference = data_processing_reference;
+    }
+
+    pub fn data(&self) -> &[u8] {
+        &self.data
     }
 }
 
@@ -957,6 +1041,87 @@ impl DataArray {
                     )),
                 ))
             }
+        }
+    }
+
+    #[cfg(feature = "numpress")]
+    /// Encode the provided native-byte-order buffer of `dtype` values using MS-Numpress
+    /// Positive Integer Compression.
+    ///
+    /// Values are rounded to the nearest integer, and negative values are clamped to zero.
+    /// Only `float32`, `float64`, `int32` and `int64` data are supported.
+    pub(crate) fn compress_numpress_pic(
+        data: &[u8],
+        dtype: BinaryDataArrayType,
+    ) -> Result<Bytes, ArrayRetrievalError> {
+        let mut buf = Bytes::new();
+        if data.is_empty() {
+            return Ok(buf);
+        }
+        let result = match dtype {
+            BinaryDataArrayType::Float32 => {
+                numpress::encode_pic(bytemuck::cast_slice::<u8, f32>(data), &mut buf)
+            }
+            BinaryDataArrayType::Float64 => {
+                numpress::encode_pic(bytemuck::cast_slice::<u8, f64>(data), &mut buf)
+            }
+            BinaryDataArrayType::Int32 => {
+                numpress::encode_pic(bytemuck::cast_slice::<u8, i32>(data), &mut buf)
+            }
+            BinaryDataArrayType::Int64 => {
+                numpress::encode_pic(bytemuck::cast_slice::<u8, i64>(data), &mut buf)
+            }
+            _ => {
+                return Err(ArrayRetrievalError::DecompressionError(format!(
+                    "Cannot encode {dtype:?} data with {:?}",
+                    BinaryCompressionType::NumpressPIC
+                )))
+            }
+        };
+        match result {
+            Ok(_) => Ok(buf),
+            Err(e) => Err(ArrayRetrievalError::DecompressionError(e.to_string())),
+        }
+    }
+
+    #[cfg(feature = "numpress")]
+    /// Decode a MS-Numpress Positive Integer Compression encoded byte array into a
+    /// native-byte-order buffer of `dtype` values.
+    ///
+    /// Only `float32`, `float64`, `int32` and `int64` data are supported.
+    pub(crate) fn decompress_numpress_pic(
+        data: &[u8],
+        dtype: BinaryDataArrayType,
+    ) -> Result<Cow<'static, [u8]>, ArrayRetrievalError> {
+        let mut decoded = Vec::new();
+        if !data.is_empty() {
+            if let Err(e) = numpress::decode_pic(data, &mut decoded) {
+                return Err(ArrayRetrievalError::DecompressionError(e.to_string()));
+            }
+        }
+        log::trace!("Numpress PIC decoded to {} points", decoded.len());
+
+        macro_rules! cast_into {
+            ($t:ty) => {{
+                let mut view: Vec<u8> = Vec::with_capacity(decoded.len() * dtype.size_of());
+                for val in decoded {
+                    let val = val as $t;
+                    view.extend(bytemuck::bytes_of(&val))
+                }
+                Ok(Cow::Owned(view))
+            }};
+        }
+
+        match dtype {
+            BinaryDataArrayType::Float64 => Ok(Cow::Owned(vec_as_bytes(decoded))),
+            BinaryDataArrayType::Float32 => cast_into!(f32),
+            BinaryDataArrayType::Int32 => cast_into!(i32),
+            BinaryDataArrayType::Int64 => cast_into!(i64),
+            _ => Err(ArrayRetrievalError::DecompressionError(
+                BinaryCompressionType::NumpressPIC.unsupported_msg(Some(
+                    format!("Not compatible with {:?}", dtype).as_str(),
+                )),
+            )),
         }
     }
 
@@ -1422,6 +1587,76 @@ mod test {
         da_ref.decode_and_store()?;
         for (a, b) in da.iter_f64()?.zip(da_ref.iter_f64()?) {
             assert!((a - b).abs() < 1e-3, "{a} - {b} = {} which is too large a deviation", (a - b).abs())
+        }
+
+        Ok(())
+    }
+
+    #[cfg(feature = "numpress")]
+    #[test]
+    fn test_numpress_pic() -> io::Result<()> {
+        let values: [f64; 8] = [0.0, 0.4, 0.6, 1.5, 12.2, 1234.7, 100000.49, 3e6];
+        let expected: [f64; 8] = [0.0, 0.0, 1.0, 2.0, 12.0, 1235.0, 100000.0, 3e6];
+
+        let methods = [
+            BinaryCompressionType::NumpressPIC,
+            BinaryCompressionType::NumpressPICZlib,
+            #[cfg(feature = "zstd")]
+            BinaryCompressionType::NumpressPICZstd,
+        ];
+
+        for compression in methods {
+            for dtype in [
+                BinaryDataArrayType::Float32,
+                BinaryDataArrayType::Float64,
+                BinaryDataArrayType::Int32,
+                BinaryDataArrayType::Int64,
+            ] {
+                let mut da = DataArray::from_name_and_type(&ArrayType::IntensityArray, dtype);
+                match dtype {
+                    BinaryDataArrayType::Float32 => {
+                        da.extend_iter(values.iter().map(|v| *v as f32))?
+                    }
+                    BinaryDataArrayType::Float64 => da.extend(&values)?,
+                    BinaryDataArrayType::Int32 => {
+                        da.extend_iter(expected.iter().map(|v| *v as i32))?
+                    }
+                    BinaryDataArrayType::Int64 => {
+                        da.extend_iter(expected.iter().map(|v| *v as i64))?
+                    }
+                    _ => unreachable!(),
+                }
+
+                let encoded = da.encode_bytestring(compression);
+                assert!(!encoded.is_empty());
+
+                da.store_compressed(compression)?;
+                assert_eq!(da.compression, compression);
+                assert_eq!(da.data, encoded);
+
+                da.decode_and_store()?;
+                assert_eq!(da.compression, BinaryCompressionType::Decoded);
+                assert_eq!(da.dtype, dtype);
+                let decoded = da.to_f64()?;
+                assert_eq!(
+                    decoded.as_ref(),
+                    expected.as_slice(),
+                    "{compression:?} {dtype:?} round trip failed"
+                );
+            }
+
+            let da = DataArray::from_name_and_type(
+                &ArrayType::IntensityArray,
+                BinaryDataArrayType::Float32,
+            );
+            let encoded = da.encode_bytestring(compression);
+            let mut da = DataArray::wrap(
+                &ArrayType::IntensityArray,
+                BinaryDataArrayType::Float32,
+                encoded,
+            );
+            da.compression = compression;
+            assert!(da.decode()?.is_empty(), "{compression:?} empty round trip failed");
         }
 
         Ok(())

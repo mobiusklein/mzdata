@@ -1065,7 +1065,7 @@ impl<
                             self.ibd_handle.read_exact(&mut buffer).map_err(|e| {
                                 MzMLParserError::IOError(MzMLParserState::BinaryDataArray, e)
                             })?;
-                            array.data = buffer.into();
+                            array.set_data(buffer.into(), array.compression);
                             array.compression = BinaryCompressionType::Decoded;
                         }
                         // Strictly speaking there are specific CVs for compression of the IBD rather than using the ones in the standard PSI ontology.

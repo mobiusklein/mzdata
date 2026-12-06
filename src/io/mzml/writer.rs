@@ -1930,7 +1930,7 @@ where
             array.name(),
             array.raw_len()
         );
-        let encoded_array = array.encode_bytestring(compression_method);
+        let encoded_array = array.try_encode_bytestring(compression_method)?;
         self.write_binary_data_array_pre_encoded(array, default_array_len, &encoded_array)
     }
 

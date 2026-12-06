@@ -69,7 +69,7 @@ mod test {
                     if level == DetailLevel::MetadataOnly {
                         assert_eq!(actual.arrays.is_some(), expected.arrays.is_some());
                         for (_, array) in actual.raw_arrays().unwrap().iter() {
-                            assert!(array.data.is_empty());
+                            assert!(array.data().is_empty());
                         }
                     } else {
                         let actual = actual.raw_arrays().unwrap();
