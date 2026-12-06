@@ -908,39 +908,21 @@ where
     fn start_from_id(&mut self, id: &str) -> Result<&mut Self, IonMobilityFrameAccessError> {
         match self.source.start_from_id(id) {
             Ok(_) => Ok(self),
-            Err(e) => Err(match e {
-                SpectrumAccessError::SpectrumIdNotFound(id) => {
-                    IonMobilityFrameAccessError::FrameIdNotFound(id)
-                }
-                SpectrumAccessError::SpectrumNotFound => IonMobilityFrameAccessError::FrameNotFound,
-                SpectrumAccessError::IOError(e) => IonMobilityFrameAccessError::IOError(e),
-                _ => todo!(),
-            }),
+            Err(e) => Err(e.into()),
         }
     }
 
     fn start_from_index(&mut self, index: usize) -> Result<&mut Self, IonMobilityFrameAccessError> {
         match self.source.start_from_index(index) {
             Ok(_) => Ok(self),
-            Err(e) => Err(match e {
-                SpectrumAccessError::SpectrumIndexNotFound(i) => {
-                    IonMobilityFrameAccessError::FrameIndexNotFound(i)
-                }
-                SpectrumAccessError::SpectrumNotFound => IonMobilityFrameAccessError::FrameNotFound,
-                SpectrumAccessError::IOError(e) => IonMobilityFrameAccessError::IOError(e),
-                _ => todo!(),
-            }),
+            Err(e) => Err(e.into())
         }
     }
 
     fn start_from_time(&mut self, time: f64) -> Result<&mut Self, IonMobilityFrameAccessError> {
         match self.source.start_from_time(time) {
             Ok(_) => Ok(self),
-            Err(e) => Err(match e {
-                SpectrumAccessError::SpectrumNotFound => IonMobilityFrameAccessError::FrameNotFound,
-                SpectrumAccessError::IOError(e) => IonMobilityFrameAccessError::IOError(e),
-                _ => todo!(),
-            }),
+            Err(e) => Err(e.into()),
         }
     }
 }

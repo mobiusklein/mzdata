@@ -904,9 +904,9 @@ pub trait RandomAccessSpectrumGroupingIterator<
     G: SpectrumGrouping<C, D, S> = SpectrumGroup<C, D, S>,
 >: Iterator<Item = G>
 {
-    fn start_from_id(&mut self, id: &str) -> Result<&Self, SpectrumAccessError>;
-    fn start_from_index(&mut self, index: usize) -> Result<&Self, SpectrumAccessError>;
-    fn start_from_time(&mut self, time: f64) -> Result<&Self, SpectrumAccessError>;
+    fn start_from_id(&mut self, id: &str) -> Result<&mut Self, SpectrumAccessError>;
+    fn start_from_index(&mut self, index: usize) -> Result<&mut Self, SpectrumAccessError>;
+    fn start_from_time(&mut self, time: f64) -> Result<&mut Self, SpectrumAccessError>;
     fn reset_state(&mut self);
 }
 

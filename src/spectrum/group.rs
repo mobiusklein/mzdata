@@ -354,7 +354,7 @@ impl<
         G: SpectrumGrouping<C, D, S>,
     > SpectrumGroupingIterator<R, C, D, S, G>
 {
-    pub fn start_from_id(&mut self, id: &str) -> Result<&Self, SpectrumAccessError> {
+    pub fn start_from_id(&mut self, id: &str) -> Result<&mut Self, SpectrumAccessError> {
         match self.source.start_from_id(id) {
             Ok(_) => {
                 self.clear();
@@ -364,7 +364,7 @@ impl<
         }
     }
 
-    pub fn start_from_index(&mut self, index: usize) -> Result<&Self, SpectrumAccessError> {
+    pub fn start_from_index(&mut self, index: usize) -> Result<&mut Self, SpectrumAccessError> {
         match self.source.start_from_index(index) {
             Ok(_) => {
                 self.clear();
@@ -374,7 +374,7 @@ impl<
         }
     }
 
-    pub fn start_from_time(&mut self, time: f64) -> Result<&Self, SpectrumAccessError> {
+    pub fn start_from_time(&mut self, time: f64) -> Result<&mut Self, SpectrumAccessError> {
         match self.source.start_from_time(time) {
             Ok(_) => {
                 self.clear();
@@ -393,15 +393,15 @@ impl<
         G: SpectrumGrouping<C, D, S>,
     > RandomAccessSpectrumGroupingIterator<C, D, S, G> for SpectrumGroupingIterator<R, C, D, S, G>
 {
-    fn start_from_id(&mut self, id: &str) -> Result<&Self, SpectrumAccessError> {
+    fn start_from_id(&mut self, id: &str) -> Result<&mut Self, SpectrumAccessError> {
         self.start_from_id(id)
     }
 
-    fn start_from_index(&mut self, index: usize) -> Result<&Self, SpectrumAccessError> {
+    fn start_from_index(&mut self, index: usize) -> Result<&mut Self, SpectrumAccessError> {
         self.start_from_index(index)
     }
 
-    fn start_from_time(&mut self, time: f64) -> Result<&Self, SpectrumAccessError> {
+    fn start_from_time(&mut self, time: f64) -> Result<&mut Self, SpectrumAccessError> {
         self.start_from_time(time)
     }
 
@@ -1579,7 +1579,7 @@ mod mzsignal_impl {
             self.reset_buffers()
         }
 
-        fn start_from_id(&mut self, id: &str) -> Result<&Self, SpectrumAccessError> {
+        fn start_from_id(&mut self, id: &str) -> Result<&mut Self, SpectrumAccessError> {
             match self.source.start_from_id(id) {
                 Ok(_) => {
                     self.reset_state();
@@ -1589,7 +1589,7 @@ mod mzsignal_impl {
             }
         }
 
-        fn start_from_index(&mut self, index: usize) -> Result<&Self, SpectrumAccessError> {
+        fn start_from_index(&mut self, index: usize) -> Result<&mut Self, SpectrumAccessError> {
             match self.source.start_from_index(index) {
                 Ok(_) => {
                     self.reset_state();
@@ -1599,7 +1599,7 @@ mod mzsignal_impl {
             }
         }
 
-        fn start_from_time(&mut self, time: f64) -> Result<&Self, SpectrumAccessError> {
+        fn start_from_time(&mut self, time: f64) -> Result<&mut Self, SpectrumAccessError> {
             match self.source.start_from_time(time) {
                 Ok(_) => {
                     self.reset_state();
@@ -1623,7 +1623,7 @@ mod mzsignal_impl {
             SpectrumAveragingContext<C, D, G>,
         > for DeferredSpectrumAveragingIterator<C, D, R, G>
     {
-        fn start_from_id(&mut self, id: &str) -> Result<&Self, SpectrumAccessError> {
+        fn start_from_id(&mut self, id: &str) -> Result<&mut Self, SpectrumAccessError> {
             match self.source.start_from_id(id) {
                 Ok(_) => {
                     self.reset_state();
@@ -1633,7 +1633,7 @@ mod mzsignal_impl {
             }
         }
 
-        fn start_from_index(&mut self, index: usize) -> Result<&Self, SpectrumAccessError> {
+        fn start_from_index(&mut self, index: usize) -> Result<&mut Self, SpectrumAccessError> {
             match self.source.start_from_index(index) {
                 Ok(_) => {
                     self.reset_state();
@@ -1643,7 +1643,7 @@ mod mzsignal_impl {
             }
         }
 
-        fn start_from_time(&mut self, time: f64) -> Result<&Self, SpectrumAccessError> {
+        fn start_from_time(&mut self, time: f64) -> Result<&mut Self, SpectrumAccessError> {
             match self.source.start_from_time(time) {
                 Ok(_) => {
                     self.reset_state();
