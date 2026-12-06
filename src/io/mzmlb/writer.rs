@@ -608,7 +608,7 @@ where
             BinaryDataArrayType::ASCII => self.mzml_writer.write_param(
                 &self
                     .get_ms_cv()
-                    .param("MS:1001479 ", "null-terminated ASCII string"),
+                    .param("MS:1001479", "null-terminated ASCII string"),
             )?,
             _ => {
                 panic!(

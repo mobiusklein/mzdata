@@ -1852,25 +1852,11 @@ where
         }
 
         start_event!(self, outer);
-        match &array.dtype {
-            BinaryDataArrayType::Float32 => self
-                .handle
-                .write_param(&self.ms_cv.param("MS:1000521", "32-bit float"))?,
-            BinaryDataArrayType::Float64 => self
-                .handle
-                .write_param(&self.ms_cv.param("MS:1000523", "64-bit float"))?,
-            BinaryDataArrayType::Int32 => self
-                .handle
-                .write_param(&self.ms_cv.param("MS:1000519", "32-bit integer"))?,
-            BinaryDataArrayType::Int64 => self
-                .handle
-                .write_param(&self.ms_cv.param("MS:1000522", "64-bit integer"))?,
-            BinaryDataArrayType::ASCII => self.handle.write_param(
-                &self
-                    .ms_cv
-                    .param("MS:1001479 ", "null-terminated ASCII string"),
-            )?,
-            _ => {
+        match array.dtype.as_param_const() {
+            Some(dt) => {
+                self.handle.write_param(&dt)?;
+            }
+            None => {
                 panic!(
                     "Could not determine data type for binary data array. Found {:?}",
                     array.dtype

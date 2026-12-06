@@ -110,6 +110,7 @@ bruker_tdf = [
     "dep:parking_lot",
     "dep:rusqlite",
     "mzsignal",
+    "nalgebra",
     "checksum",
 ]
 
@@ -268,7 +269,7 @@ members = [
     "crates/mzdata-spectra",
 ]
 
-exclude = ["crates/pymzdata"]
+exclude = ["crates/pymzdata", "tmp"]
 
 [workspace.package]
 

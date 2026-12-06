@@ -1,4 +1,4 @@
-use std::{collections::HashMap, io, marker::PhantomData, mem, path::PathBuf};
+use std::{collections::HashMap, io, marker::PhantomData, path::PathBuf};
 
 use log::{debug, warn};
 
@@ -49,9 +49,12 @@ pub fn is_thermo_raw_prefix(buffer: &[u8]) -> bool {
         debug!("Attempted to test a byte buffer for the Thermo prefix, buffer was less than 18 bytes long");
         return false;
     }
-    let view: &[u16] = unsafe { mem::transmute(&buffer[2..18]) };
-    let prefix = String::from_utf16_lossy(view);
-    prefix.starts_with("Finnigan")
+    let b = &buffer[2..18];
+    let units: Vec<u16> = b
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .collect();
+    String::from_utf16_lossy(&units).starts_with("Finnigan")
 }
 
 impl<C: CentroidLike + From<CentroidPeak>, D: DeconvolutedCentroidLike>
