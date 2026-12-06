@@ -1080,7 +1080,7 @@ where
             return Ok(());
         }
         let mut outer = bstart!("scanSettingsList");
-        let count = self.samples.len().to_string();
+        let count = self.scan_settings.len().to_string();
         attrib!("count", count, outer);
         self.handle.write_event(Event::Start(outer.borrow()))?;
 
@@ -1096,11 +1096,9 @@ where
                 attrib!("count", count, inner);
                 self.handle.write_event(Event::Start(inner.borrow()))?;
                 for sf_ref in settings.source_file_refs.iter() {
-                    let sf_ref_tag = bstart!("sourceFileRef");
-                    self.handle.write_event(Event::Start(sf_ref_tag.borrow()))?;
-                    self.handle
-                        .write_event(Event::Text(BytesText::new(sf_ref)))?;
-                    self.handle.write_event(Event::End(sf_ref_tag.to_end()))?;
+                    let mut sf_ref_tag = bstart!("sourceFileRef");
+                    attrib!("ref", sf_ref, sf_ref_tag);
+                    self.handle.write_event(Event::Empty(sf_ref_tag.borrow()))?;
                 }
                 self.handle.write_event(Event::End(inner.to_end()))?;
             }
@@ -1112,7 +1110,7 @@ where
                 for target in settings.targets.iter() {
                     let tag = bstart!("target");
                     self.handle.write_event(Event::Start(tag.borrow()))?;
-                    self.handle.write_param_list(target.iter())?;
+                    self.handle.write_param_list(target.params().iter())?;
                     self.handle.write_event(Event::End(tag.to_end()))?;
                 }
                 self.handle.write_event(Event::End(inner.to_end()))?;
@@ -1184,9 +1182,11 @@ where
             }
             self.handle
                 .write_event(Event::End(comp_list_tag.to_end()))?;
-            let mut sw = bstart!("softwareRef");
-            attrib!("ref", ic.software_reference, sw);
-            self.handle.write_event(Event::Empty(sw))?;
+            if !ic.software_reference.is_empty() {
+                let mut sw = bstart!("softwareRef");
+                attrib!("ref", ic.software_reference, sw);
+                self.handle.write_event(Event::Empty(sw))?;
+            }
             self.handle.write_event(Event::End(tag.to_end()))?;
         }
         self.handle.write_event(Event::End(outer.to_end()))?;
@@ -1233,7 +1233,8 @@ where
             .or_else(|| self.instrument_configurations.keys().copied().min());
         attrib!("id", run_id, run);
         if let Some(ic_ref) = default_instrument_id {
-            let inst_id = instrument_id(&ic_ref);
+            let ic = self.instrument_configurations().get(&ic_ref).unwrap();
+            let inst_id = ic.name.clone().unwrap_or_else(|| instrument_id(&ic_ref));
             attrib!("defaultInstrumentConfigurationRef", inst_id, run);
         }
 
@@ -1504,8 +1505,17 @@ where
             } else {
                 false
             };
-
-            let id = instrument_id(&scan.instrument_configuration_id);
+            let id = if let Some(ic) = self
+                .instrument_configurations()
+                .get(&scan.instrument_configuration_id)
+            {
+                ic.name
+                    .clone()
+                    .unwrap_or_else(|| instrument_id(&scan.instrument_configuration_id))
+            } else {
+                log::warn!("Writing mzML scan with instrument configuration id of {} with no mapped configuration", scan.instrument_configuration_id);
+                instrument_id(&scan.instrument_configuration_id)
+            };
             attrib!("instrumentConfigurationRef", id, scan_tag);
             self.handle.write_event(Event::Start(scan_tag.borrow()))?;
 

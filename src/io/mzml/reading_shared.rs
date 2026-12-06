@@ -665,6 +665,7 @@ pub struct FileMetadataBuilder<'a> {
     pub default_instrument_config: Option<u32>,
     pub default_source_file: Option<String>,
     pub start_timestamp: Option<Timestamp>,
+    pub run_parameters: Vec<Param>,
 
     // SpectrumList attributes
     pub num_spectra: Option<u64>,
@@ -676,12 +677,14 @@ impl CVParamParse for FileMetadataBuilder<'_> {}
 
 impl FileMetadataBuilder<'_> {
     pub fn make_run(&self) -> MassSpectrometryRun {
-        MassSpectrometryRun::new(
+        let mut this = MassSpectrometryRun::new(
             self.run_id.clone(),
             self.default_data_processing.clone(),
             self.default_instrument_config.clone(),
             self.default_source_file.clone(),
-            self.start_timestamp.clone())
+            self.start_timestamp.clone());
+        this.params.extend(self.run_parameters.iter().cloned());
+        this
     }
     pub fn as_file_metadata(&self) -> FileMetadataConfig {
         FileMetadataConfig::new(
@@ -787,14 +790,21 @@ impl FileMetadataBuilder<'_> {
                 for attr_parsed in event.attributes() {
                     match attr_parsed {
                         Ok(attr) => {
-                            if attr.key.as_ref() == b"id" {
-                                ic.id = self
-                                    .instrument_id_map
-                                    .as_mut()
-                                    .expect("An instrument ID map was not provided")
-                                    .get(
-                                        attr.normalized_value(quick_xml::XmlVersion::Implicit1_0).expect("Error decoding id").as_ref(),
-                                    );
+                            match attr.key.as_ref() {
+                                b"id" => {
+                                    let name = attr.normalized_value(quick_xml::XmlVersion::Implicit1_0).expect("Error decoding id");
+                                    ic.id = self
+                                        .instrument_id_map
+                                        .as_mut()
+                                        .expect("An instrument ID map was not provided")
+                                        .get(name.as_ref());
+                                    ic.name = Some(name.to_string());
+                                }
+                                b"scanSettingsRef" => {
+                                    let name = attr.normalized_value(quick_xml::XmlVersion::Implicit1_0).expect("Error decoding id");
+                                    ic.scan_settings_reference = Some(name.to_string());
+                                }
+                                _ => {}
                             }
                         }
                         Err(msg) => {
@@ -1107,6 +1117,9 @@ impl FileMetadataBuilder<'_> {
             }
             MzMLParserState::FileContents => {
                 self.file_description.add_param(param);
+            }
+            MzMLParserState::Run => {
+                self.run_parameters.push(param);
             }
             MzMLParserState::InstrumentConfiguration => {
                 self.instrument_configurations

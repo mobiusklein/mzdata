@@ -2587,6 +2587,13 @@ mod test {
         assert_eq!(config.last().unwrap().order, 3);
 
         assert_eq!(reader.samples().first().unwrap().number(), None);
+
+        let run = reader.run_description().unwrap();
+        let time = run.start_time.unwrap();
+        let time = time.to_zoned_datetime(jiff::tz::TimeZone::UTC);
+        assert_eq!(time.year(), 2005);
+        assert_eq!(time.day(), 20);
+        assert_eq!(time.hour(), 18);
     }
 
     #[test_log::test]
