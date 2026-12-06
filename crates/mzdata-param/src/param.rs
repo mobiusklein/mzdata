@@ -106,9 +106,8 @@ impl Display for Param {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut body = if self.is_controlled() {
             format!(
-                "{}:{}|{}={}",
-                String::from_utf8_lossy(self.controlled_vocabulary.unwrap().as_bytes()),
-                self.accession.unwrap(),
+                "{}|{}={}",
+                self.curie().unwrap(),
                 self.name,
                 self.value
             )

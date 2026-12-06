@@ -594,6 +594,9 @@ crate::cvmap! {
         #[term(cv=MS, accession=1002308, name="fluorescence detector", flags={0}, parents={["MS:1000026"]})]
         #[doc="fluorescence detector - A detector using a fluorescent signal after excitation with light."]
         FluorescenceDetector,
+        #[term(cv=MS, accession=1004064, name="UV-Vis absorbance detector", flags={0}, parents={["MS:1000026"]})]
+        #[doc="UV-Vis absorbance detector - A detector that measures the absorbance of ultraviolet or visible light at one or a few selected wavelengths, such as a variable or multiple wavelength detector. Unlike a photodiode array detector, it does not record whole spectra."]
+        UVVisAbsorbanceDetector,
     }
-    //[[[end]]] (sum: 6NYSHJaWvt)
+    //[[[end]]] (sum: 02xNWLjfnF)
 }

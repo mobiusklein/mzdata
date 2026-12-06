@@ -435,24 +435,12 @@ crate::cvmap! {
         #[term(cv=MS, accession=1000759, name="InternalCalibration", flags={0}, parents={["MS:1000752"]})]
         #[doc="InternalCalibration - Applies an internal calibration."]
         InternalCalibration,
-        #[term(cv=MS, accession=1000760, name="MapAligner", flags={0}, parents={["MS:1000752"]})]
-        #[doc="MapAligner - OBSOLETE Corrects retention time distortions between maps."]
-        MapAligner,
         #[term(cv=MS, accession=1000761, name="MapNormalizer", flags={0}, parents={["MS:1000752"]})]
         #[doc="MapNormalizer - Normalizes peak intensities in an MS run."]
         MapNormalizer,
-        #[term(cv=MS, accession=1000762, name="NoiseFilter", flags={0}, parents={["MS:1000752"]})]
-        #[doc="NoiseFilter - OBSOLETE Removes noise from profile spectra by using different smoothing techniques."]
-        NoiseFilter,
-        #[term(cv=MS, accession=1000763, name="PeakPicker", flags={0}, parents={["MS:1000752"]})]
-        #[doc="PeakPicker - OBSOLETE Finds mass spectrometric peaks in profile mass spectra."]
-        PeakPicker,
         #[term(cv=MS, accession=1000764, name="Resampler", flags={0}, parents={["MS:1000752"]})]
         #[doc="Resampler - Transforms an LC/MS map into a resampled map or a png image."]
         Resampler,
-        #[term(cv=MS, accession=1000765, name="SpectraFilter", flags={0}, parents={["MS:1000752"]})]
-        #[doc="SpectraFilter - OBSOLETE Applies a filter to peak spectra."]
-        SpectraFilter,
         #[term(cv=MS, accession=1000766, name="TOFCalibration", flags={0}, parents={["MS:1000752"]})]
         #[doc="TOFCalibration - Applies time of flight calibration."]
         TOFCalibration,
@@ -1419,6 +1407,12 @@ crate::cvmap! {
         #[term(cv=MS, accession=1004038, name="Varian software", flags={0}, parents={["MS:1000531"]})]
         #[doc="Varian software - Varian software for data acquisition and analysis."]
         VarianSoftware,
+        #[term(cv=MS, accession=1004039, name="MRMhub", flags={0}, parents={["MS:1002878"]})]
+        #[doc="MRMhub - Software for quantitative metabolomics and lipidomics using targeted mass spectrometry data, supporting peak integration, quantification, quality control, and signal correction workflows."]
+        MRMhub,
+        #[term(cv=MS, accession=1004053, name="JMod", flags={1}, parents={["MS:1001456"]})]
+        #[doc="JMod - Software for joint modeling of mass spectra in multiplexed data-independent acquisition proteomics."]
+        JMod,
         #[term(cv=MS, accession=4000151, name="MsQuality", flags={1}, parents={["MS:1001456"]})]
         #[doc="MsQuality - MsQuality – an interoperable open-source package for the calculation of standardized quality metrics of mass spectrometry data."]
         MsQuality,
@@ -1426,7 +1420,7 @@ crate::cvmap! {
         #[doc="DIAMetric - DIAMetric is a Data-Independent Acquisition Quality Metric Generator."]
         DIAMetric,
     }
-    //[[[end]]] (sum: 6Qk15kGNyn)
+    //[[[end]]] (sum: OyfQQLJSh/)
 }
 
 #[cfg(test)]
