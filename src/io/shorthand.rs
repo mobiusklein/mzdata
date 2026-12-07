@@ -325,6 +325,7 @@ impl<C: CentroidPeakAdapting, D: DeconvolutedPeakAdapting> SpectrumWriter<C, D> 
 /// If you want to use peak types *other than* the simple defaults, pass them as additional parameters after
 /// the closure.
 #[macro_export]
+#[deprecated(note = "Problematic symbol pathing. Prefer to use MZReader instead.")]
 macro_rules! mz_read {
     ($source:expr, $reader:ident => $impl:tt) => {
         $crate::mz_read!($source, $reader => $impl, $crate::mzpeaks::CentroidPeak, $crate::mzpeaks::DeconvolutedPeak)
@@ -512,9 +513,10 @@ macro_rules! mz_read {
 /// If you want to use peak types *other than* the simple defaults, pass them as additional parameters after
 /// the closure
 #[macro_export]
+#[deprecated(note="Problematic symbol pathing")]
 macro_rules! mz_write {
     ($sink:expr, $writer:ident => $impl:tt) => {
-        mz_write!($sink, $writer => $impl, $crate::mzpeaks::CentroidPeak, $crate::mzpeaks::DeconvolutedPeak)
+        $crate::mz_write!($sink, $writer => $impl, $crate::mzpeaks::CentroidPeak, $crate::mzpeaks::DeconvolutedPeak)
     };
     ($sink:expr, $writer:ident => $impl:tt, $C:ty, $D:ty) => {{
         let sink = $crate::io::Sink::<$C, $D>::from($sink);
@@ -605,7 +607,7 @@ macro_rules! mz_write {
     }};
 }
 
-#[cfg(test)]
+// #[cfg(test)]
 mod test {
     use crate::prelude::*;
     use std::io;

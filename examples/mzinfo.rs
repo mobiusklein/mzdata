@@ -8,7 +8,6 @@ use std::time;
 
 use std::sync::mpsc::sync_channel;
 
-use mzdata::io::Source;
 use mzdata::meta::SpectrumType;
 use mzdata::prelude::*;
 use mzdata::spectrum::ChromatogramType;
@@ -239,9 +238,9 @@ fn main() -> io::Result<()> {
     let mut summarizer = MSDataFileSummary::default();
 
     if path.as_os_str() == "-" {
-        mzdata::mz_read!(Source::Stdin, reader => {
-            summarizer.scan_file(reader)
-        })?;
+        let instream = io::stdin();
+        let reader = MZReader::open_read_with_buffer_size(instream, 2u32.pow(16u32) as usize)?;
+        summarizer.scan_file(reader)
     } else {
         let mut reader = MZReader::open_path(path)?;
         eprintln!("Format: {}", reader.as_format());

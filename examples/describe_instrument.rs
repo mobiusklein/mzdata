@@ -1,7 +1,8 @@
 use std::env;
 use std::io;
 
-use mzdata::mz_read;
+use mzdata::io::MZReader;
+use mzdata::io::PreBufferedStream;
 use mzdata::prelude::*;
 
 fn main() -> io::Result<()> {
@@ -11,10 +12,13 @@ fn main() -> io::Result<()> {
         std::process::exit(1)
     });
 
-    let configs = mz_read!(inpath, reader => {
+    let configs = if inpath == "-" {
+        let instream: Box<dyn io::Read> = Box::new(io::stdin().lock());
+        let reader = MZReader::<PreBufferedStream<Box<dyn io::Read>>>::open_read_generic(instream)?;
         reader.instrument_configurations().clone()
-    })?;
-
+    } else {
+        MZReader::open_path(inpath)?.instrument_configurations().clone()
+    };
     for (k, config) in configs.iter() {
         println!("Configuration ID: {k}");
         for component in config.components.iter() {

@@ -13,6 +13,7 @@ pub mod mzmlb;
 mod offset_index;
 #[cfg(feature = "proxi")]
 pub mod proxi;
+#[cfg(feature = "shorthand")]
 mod shorthand;
 pub(crate) mod traits;
 mod utils;
@@ -95,6 +96,7 @@ pub mod usi;
 // A location to re-export the symbols needed to make mz_read and
 // mz_write macros behave properly in other crates.
 #[doc(hidden)]
+#[cfg(feature = "shorthand")]
 pub mod _impl {
     pub use super::shorthand::*;
 }

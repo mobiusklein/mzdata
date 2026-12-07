@@ -141,6 +141,8 @@ proxi = ["dep:reqwest", "serde"]
 proxi-async = ["proxi", "dep:futures"]
 libloading = ["dep:libloading"]
 
+shorthand = []
+
 [dependencies]
 regex = { workspace = true }
 
