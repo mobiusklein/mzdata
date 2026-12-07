@@ -909,7 +909,7 @@ impl From<&PROXISpectrum> for SpectrumDescription {
                 match ident {
                     super::usi::Identifier::Scan(i) => this.index = (i.saturating_sub(1)) as usize,
                     super::usi::Identifier::Index(i) => this.index = *i as usize,
-                    super::usi::Identifier::NativeID(_values) => todo!(),
+                    super::usi::Identifier::NativeID(_values) => todo!("PROXI servers don't document their nativeID format for reconstruction with {_values:?}"),
                 }
             } else {
                 this.index = 0;

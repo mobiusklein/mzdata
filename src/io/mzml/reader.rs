@@ -1139,7 +1139,10 @@ impl<C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFro
                                     let param_group = match ref_param_groups.get(&group_id) {
                                         Some(params) => params.clone(),
                                         None => {
-                                            panic!("Encountered a referenceableParamGroupRef without a group definition")
+                                            log::error!(
+                                                "referenceableParamGroup {group_id} was not found"
+                                            );
+                                            Vec::new()
                                         }
                                     };
 

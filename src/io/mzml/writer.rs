@@ -1169,7 +1169,8 @@ where
                     ComponentType::Detector => bstart!("detector"),
                     ComponentType::IonSource => bstart!("source"),
                     ComponentType::Unknown => {
-                        panic!("Could not identify component tag for {:?}", comp)
+                        log::error!("Could not identify component tag for {:?}, skipping", comp);
+                        continue
                     }
                 };
                 let order = comp.order.to_string();
@@ -2283,7 +2284,9 @@ impl<
     > Drop for MzMLWriterType<W, C, D>
 {
     fn drop(&mut self) {
-        MzMLWriterType::close(self).unwrap();
+        if let Err(err) = MzMLWriterType::close(self) {
+            log::error!("While dropping mzML writer: {err}")
+        }
     }
 }
 

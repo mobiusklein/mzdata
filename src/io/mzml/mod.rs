@@ -23,8 +23,8 @@ mod writer;
 mod async_reader;
 
 pub use reading_shared::{
-    CVParamParse, MzMLParserError, MzMLParserState, MzMLSAX, XMLParseBase,
-    FileMetadataBuilder, EntryType, build_spectrum_index
+    build_spectrum_index, CVParamParse, EntryType, FileMetadataBuilder, MzMLIndexingError,
+    MzMLParserError, MzMLParserState, MzMLSAX, XMLParseBase,
 };
 
 #[cfg(feature = "imzml")]
@@ -34,13 +34,12 @@ pub(crate) use reading_shared::try_build_spectrum_index;
 pub(crate) use reading_shared::{IncrementingIdMap, ParserResult};
 
 pub use crate::io::mzml::reader::{
-    MzMLReader, MzMLReaderType, MzMLSpectrumBuilder,
-    SpectrumBuilding,
+    ChromatogramIter, MzMLReader, MzMLReaderType, MzMLSpectrumBuilder, SpectrumBuilding,
 };
 
 pub(crate) use crate::io::mzml::reader::is_mzml;
 
-pub use crate::io::mzml::writer::{MzMLWriter, MzMLWriterState, MzMLWriterType, MzMLWriterError};
+pub use crate::io::mzml::writer::{MzMLWriter, MzMLWriterError, MzMLWriterState, MzMLWriterType};
 
 #[cfg(feature = "async_partial")]
 pub use crate::io::mzml::async_reader::{
