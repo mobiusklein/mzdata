@@ -12,7 +12,6 @@
       - [When you don't know the format](#when-you-dont-know-the-format)
       - [Using `MZReader`](#using-mzreader)
       - [Manually handling format dispatch](#manually-handling-format-dispatch)
-      - [Using `mz_read!`](#using-mz_read)
       - [`MassSpectrometryReadWriteProcess`](#massspectrometryreadwriteprocess)
   - [Getting a spectrum](#getting-a-spectrum)
     - [By native ID](#by-native-id)
@@ -199,28 +198,6 @@ type, so you either must use trait object over `dyn SpectrumSource`, replicate t
 instance for each combination of formats and compression states, or move all logic operating on the reader
 instance to another function that is generic over the `SpectrumSource` plus whatever other required traits
 you want to use.
-
-#### Using `mz_read!`
-
-**NOTE**: This method is not recommended for anything other than throw-away code. It does not interact with feature flags nicely.
-
-When you don't _need_ to keep the reader around beyond the current scope, the [`mz_read!`](crate::mz_read) macro can substantially simplify. It is like [`MZReader`], but without the trivial dispatch overhead, provided that the reader instance only lives as long as the enclosing scope:
-
-```rust
-use std::io;
-
-use mzdata::Spectrum;
-use mzdata::prelude::*;
-
-fn mz_read_path() -> io::Result<()> {
-    mzdata::mz_read!("test/data/20200204_BU_8B8egg_1ug_uL_7charges_60_min_Slot2-11_1_244.mzML.gz".as_ref(), reader => {
-        println!("{} spectra found", reader.len());
-    })?;
-    Ok(())
-}
-```
-
-Again, the drawback is that the reader itself cannot leave the scope created inside the macro, so you cannot hold onto the instance, nor do you know what kind of reader you have so you cannot customize what to do in each case. The indirection incurred by [`MZReader`] is trivial compared to the cost of all the other operations involved in doing I/O. This method is kept for the sake of brevity.
 
 #### `MassSpectrometryReadWriteProcess`
 
