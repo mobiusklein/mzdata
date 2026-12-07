@@ -5,6 +5,49 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog],
 and this project adheres to [Semantic Versioning].
 
+## [0.70.0] - 2026-12-07
+
+### Added
+
+- Add `FileMetadataConfigBuilder` builder for `FileMetadataConfig`
+- Add term enum resolving methods to most `mzdata-meta` types using the crate-level traits `CvMapped` and `FindTerm`
+- Add support for parsing run-level mzML parameters
+- Fix unsupported CURIE prefix detection at parse time instead of at use time
+- Add `Unit::name` and `Unit::controlled_vocabulary` const methods
+- Add `get_params_by_curie`, `has_param` and `remove_param_by_curie` to `ParamDescribed`
+- Add more interoperability between `Value` and `ValueRef`
+- Add rudimentary support for ion mobility frames in imzML
+
+### Changed
+
+- `ParamValue::to_i32`  now fails when overflow would occur
+- Reduce exposure to `bincode` and `mzcv` implementation details in `mzdata_params::cv`
+- Update PSI-MS CV version
+- Make `ControlledVocabulary` enum non-exhaustive
+- `DataArray::data` is no longer public! Route changes through update methods like `extend_iter` or bulk buffer setting with `set_data`.
+- `RandomAccessSpectrumGroupingIterator` now returns a mutable reference to self, borrow checker is smarter now
+- Moved shorthand macros behind `shorthand` feature
+
+### Fixed
+
+- Consolidate MSFileMetadata implementations across formats, fix silent data loss in setting run-level properties
+- Consistent source file path in Thermo reader
+- Write `ScanSettings` correctly in mzML
+- Fix truncated unit accessions and trailing spaces
+- Update common term traits and behavior
+- `get_param_by_accession` no longer matches uncontrolled parameters when the query accession is malformed
+- Make `Value::wrap` parse booleans, `Value::List` writes comma separated list
+- `AccessionLike` arguments now properly automatically accept `CURIE`
+- Skip MGF comments before spectra and keep peakless spectra apart (#72)
+- `BinaryArrayMap::search` and `::ion_mobility_mut`
+- Exercise the peak conversion traits in unit tests, cover edge cases in `mzpeaks::Feature` encoding
+- Fix trait bound to make `SimpleMGFWriter` implement `SpectrumWriter`
+- Re-export `IsolationWindowBuilder`
+
+### Removed
+
+- Remove `ValueRef::wrap`, this method is misleading, better to use literal construction
+
 ## [0.69.1] - 2026-12-04
 
 ### Changed
@@ -1369,7 +1412,8 @@ using mz_read macro. This also prevents potential version mismatches.
 
 <!-- Versions -->
 
-[unreleased]: https://github.com/mobiusklein/mzdata/compare/v0.69.1...HEAD
+[unreleased]: https://github.com/mobiusklein/mzdata/compare/v0.70.0...HEAD
+[0.70.0]: https://github.com/mobiusklein/mzdata/compare/v0.69.1...v0.70.0
 [0.69.1]: https://github.com/mobiusklein/mzdata/compare/v0.69.0...v0.69.1
 [0.69.0]: https://github.com/mobiusklein/mzdata/compare/v0.68.0...v0.69.0
 [0.68.0]: https://github.com/mobiusklein/mzdata/compare/v0.67.4...v0.68.0
