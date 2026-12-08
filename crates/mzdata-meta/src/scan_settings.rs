@@ -7,6 +7,13 @@ pub struct Target {
     pub params: Vec<Param>
 }
 
+impl FromIterator<Param> for Target {
+    fn from_iter<T: IntoIterator<Item = Param>>(iter: T) -> Self {
+        let params = Vec::from_iter(iter);
+        Self::new(None, params)
+    }
+}
+
 impl Target {
     pub fn new(id: Option<String>, params: Vec<Param>) -> Self {
         Self { id, params }

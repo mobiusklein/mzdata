@@ -38,7 +38,7 @@ pub use instrument::{
 pub use activation::{DissociationEnergy, DissociationEnergyTerm, DissociationMethodTerm};
 pub use run::MassSpectrometryRun;
 pub use sample::Sample;
-pub use scan_settings::ScanSettings;
+pub use scan_settings::{ScanSettings, Target};
 pub use traits::{FileMetadataConfig, FileMetadataConfigBuilder, MSDataFileMetadata};
 
 use crate::params::{ParamValueParseError, Value, ValueRef, CURIE, ParamDescribed};
