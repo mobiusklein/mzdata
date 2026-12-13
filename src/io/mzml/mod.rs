@@ -24,8 +24,11 @@ mod async_reader;
 
 pub use reading_shared::{
     build_spectrum_index, CVParamParse, EntryType, FileMetadataBuilder, MzMLIndexingError,
-    MzMLParserError, MzMLParserState, MzMLSAX, XMLParseBase,
+    MzMLParserError, MzMLParserState, MzMLSAX, XMLParseBase
 };
+
+/// Re-exporting [`quick_xml::errors::Error`] for [`MzMLParserError`]
+pub use quick_xml::errors::Error as XMLError;
 
 #[cfg(feature = "imzml")]
 pub(crate) use reading_shared::try_build_spectrum_index;
@@ -39,7 +42,7 @@ pub use crate::io::mzml::reader::{
 
 pub(crate) use crate::io::mzml::reader::is_mzml;
 
-pub use crate::io::mzml::writer::{MzMLWriter, MzMLWriterError, MzMLWriterState, MzMLWriterType};
+pub use crate::io::mzml::writer::{MzMLWriter, MzMLWriterError, MzMLWriterState, MzMLWriterType, CompressionRegistry, ChromatogramCollector};
 
 #[cfg(feature = "async_partial")]
 pub use crate::io::mzml::async_reader::{
