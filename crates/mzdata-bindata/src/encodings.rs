@@ -1302,7 +1302,7 @@ impl BinaryDataArrayType {
 /// The range of compression and encoding states that a raw byte buffer
 /// might be in during different stages of decoding. Other than `Decoded`,
 /// these states may or may not include intermediate base64 encoding.
-#[derive(Debug, Clone, Copy, PartialEq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum BinaryCompressionType {
     /// The data are not compressed, but are base64 encoded and not ready for native use.
@@ -1695,7 +1695,8 @@ impl Display for BinaryCompressionType {
 /// A high level set of failure modes that an operation to retrieve a typed memory buffer
 /// from a [`BinaryArrayMap`](crate::BinaryArrayMap) might encounter. May also be used to represented conversion
 /// during reading or writing.
-#[derive(Debug, Clone, Error, PartialEq)]
+#[derive(Debug, Clone, Error, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ArrayRetrievalError {
     #[error("Array type {0:?} not found")]
     NotFound(ArrayType),
