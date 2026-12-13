@@ -331,15 +331,28 @@ impl<C: CentroidLike, D: DeconvolutedCentroidLike> PeakDataLevel<C, D> {
         D: BuildFromArrayMap,
     {
         {
-            if let ArraysAvailable::Ok = D::has_arrays_for(arrays) {
-                let peaks = D::try_from_arrays(arrays)?.into();
-                Ok(Self::Deconvoluted(peaks))
-            } else if let ArraysAvailable::Ok = C::has_arrays_for(arrays) {
-                let peaks = C::try_from_arrays(arrays)?.into();
-                Ok(Self::Centroid(peaks))
-            } else {
-                Ok(Self::Missing)
-            }
+            match D::try_from_arrays(arrays) {
+                Ok(peaks) => return Ok(Self::Deconvoluted(peaks.into())),
+                Err(e) => {
+                    // This construction seems inverted, but this allows [`BuildFromArrayMap::try_from_arrays`]
+                    // to be more permissive in picking arrays than [`BuildFromArrayMap::has_arrays_for`]
+                    // can be
+                    if let ArraysAvailable::Ok = D::has_arrays_for(arrays) {
+                        return Err(e)
+                    }
+                }
+            };
+
+            match C::try_from_arrays(arrays) {
+                Ok(peaks) => return Ok(Self::Centroid(peaks.into())),
+                Err(e) => {
+                    if let ArraysAvailable::Ok = C::has_arrays_for(arrays) {
+                        return Err(e)
+                    }
+                },
+            };
+
+            Ok(Self::Missing)
         }
     }
 }
