@@ -221,6 +221,31 @@ macro_rules! msfmt_dispatch {
     };
 }
 
+impl<
+     C: CentroidLike + From<CentroidPeak> + BuildFromArrayMap,
+     D: DeconvolutedCentroidLike + From<DeconvolutedPeak> + BuildFromArrayMap> MZReaderType<Box<dyn SeekRead>, C, D>  {
+
+    /// Create a reader from a type that supports [`io::Read`] and
+    /// [`io::Seek`], generic over whether or not the stream is gzip-compressed
+    /// or not, at the cost of an extra layer of indirection.
+    ///
+    /// # Note
+    /// Not all formats can be read from an `io` type, these will
+    /// fail to open and an error will be returned
+    ///
+    /// # Performance
+    /// See [`MZReaderType::open_gzipped_read_seek`] for more details
+    pub fn open_read_seek_generic(mut stream: Box<dyn SeekRead>) -> io::Result<MZReaderType<Box<dyn SeekRead>, C, D>> {
+        let (fmt, gzipped) = infer_from_stream(&mut stream)?;
+        if gzipped {
+            log::trace!("Reading gzipped generic seekable stream");
+            let stream = Box::new(RestartableGzDecoder::new(io::BufReader::new(stream))) as Box<dyn SeekRead>;
+            MZReaderType::create_from_read_seek(stream, fmt)
+        } else {
+            MZReaderType::open_read_seek(stream)
+        }
+    }
+}
 
 impl<R: io::Read + io::Seek,
      C: CentroidLike + From<CentroidPeak> + BuildFromArrayMap,
@@ -299,27 +324,6 @@ impl<R: io::Read + io::Seek,
             _ => {
                 Err(io::Error::new(io::ErrorKind::Unsupported, format!("This method does not support {fmt}")))
             }
-        }
-    }
-
-    /// Create a reader from a type that supports [`io::Read`] and
-    /// [`io::Seek`], generic over whether or not the stream is gzip-compressed
-    /// or not, at the cost of an extra layer of indirection.
-    ///
-    /// # Note
-    /// Not all formats can be read from an `io` type, these will
-    /// fail to open and an error will be returned
-    ///
-    /// # Performance
-    /// See [`MZReaderType::open_gzipped_read_seek`] for more details
-    pub fn open_read_seek_generic(mut stream: Box<dyn SeekRead>) -> io::Result<MZReaderType<Box<dyn SeekRead>, C, D>> {
-        let (fmt, gzipped) = infer_from_stream(&mut stream)?;
-        if gzipped {
-            log::trace!("Reading gzipped generic seekable stream");
-            let stream = Box::new(RestartableGzDecoder::new(io::BufReader::new(stream))) as Box<dyn SeekRead>;
-            MZReaderType::create_from_read_seek(stream, fmt)
-        } else {
-            MZReaderType::open_read_seek(stream)
         }
     }
 
@@ -1494,7 +1498,7 @@ mod test {
     #[test]
     fn test_gzipped_read_seek() -> io::Result<()> {
         let stream = fs::File::open("test/data/20200204_BU_8B8egg_1ug_uL_7charges_60_min_Slot2-11_1_244.mzML.gz")?;
-        let reader: MZReaderType<Box<dyn SeekRead>> = MZReader::<fs::File>::open_read_seek_generic(Box::new(stream) as Box<dyn SeekRead>)?;
+        let reader: MZReaderType<Box<dyn SeekRead>> = MZReader::open_read_seek_generic(Box::new(stream) as Box<dyn SeekRead>)?;
         assert_eq!(reader.len(), 103);
 
         let stream = fs::File::open("test/data/20200204_BU_8B8egg_1ug_uL_7charges_60_min_Slot2-11_1_244.mzML.gz")?;
