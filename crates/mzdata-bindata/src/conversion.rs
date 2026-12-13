@@ -160,6 +160,49 @@ pub enum ArraysAvailable {
     MissingArrays(Vec<ArrayType>),
 }
 
+impl ArraysAvailable {
+    pub const fn is_ok(&self) -> bool {
+        matches!(self, Self::Ok)
+    }
+}
+
+/// Represent an [`ArrayType`] or a class of them that may be required to build a [`BinaryArrayMap`]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum ArraySpecification {
+    /// A specific [`ArrayType`]
+    ArrayType(ArrayType),
+    /// One of any of the a list of [`ArrayType`]
+    AnyOfArrayTypes(Vec<ArrayType>),
+    /// Any [`ArrayType`] as long as [`ArrayType::is_ion_mobility`] is `true`
+    AnyIonMobility,
+}
+
+impl From<Vec<ArrayType>> for ArraySpecification {
+    fn from(v: Vec<ArrayType>) -> Self {
+        Self::AnyOfArrayTypes(v)
+    }
+}
+
+impl From<ArrayType> for ArraySpecification {
+    fn from(v: ArrayType) -> Self {
+        Self::ArrayType(v)
+    }
+}
+
+impl ArraySpecification {
+    pub fn extract<'a>(&self, arrays: &'a BinaryArrayMap) -> Option<&'a DataArray> {
+        match self {
+            ArraySpecification::ArrayType(array_type) => arrays.get(array_type),
+            ArraySpecification::AnyOfArrayTypes(array_types) => {
+                array_types.iter().find_map(|v| arrays.get(v))
+            }
+            ArraySpecification::AnyIonMobility => arrays
+                .iter()
+                .find_map(|(_, v)| v.name.is_ion_mobility().then_some(v)),
+        }
+    }
+}
+
 /// A trait for reconstructing a `Vec` of peaks or features from a [`BinaryArrayMap`].
 ///
 /// This is the inverse of [`BuildArrayMapFrom`].
@@ -181,6 +224,11 @@ pub trait BuildFromArrayMap: Sized {
     /// The default implementation returns `None`.
     fn arrays_required() -> Option<Vec<ArrayType>> {
         None
+    }
+
+    /// A version of [`Self::arrays_required`] that uses [`ArraySpecification`]
+    fn array_specifications() -> Option<Vec<ArraySpecification>> {
+        Self::arrays_required().map(|arrays| arrays.into_iter().map(|v| v.into()).collect())
     }
 
     /// Try to build a [`Vec`] of [`Self`] from a [`BinaryArrayMap`].
@@ -508,6 +556,10 @@ impl BuildFromArrayMap for DeconvolutedPeak {
     }
 }
 
+pub fn feature_identifier_array() -> ArrayType {
+    ArrayType::nonstandard("feature identifier array")
+}
+
 // Ion mobility features
 
 /// [`Feature`] with an [`IonMobility`] dimension implement
@@ -527,7 +579,7 @@ impl BuildArrayMapFrom for Feature<MZ, IonMobility> {
             ArrayType::MZArray,
             ArrayType::IntensityArray,
             ArrayType::RawIonMobilityArray,
-            ArrayType::nonstandard("feature identifier array"),
+            feature_identifier_array(),
         ])
     }
 
@@ -562,7 +614,7 @@ impl BuildArrayMapFrom for Feature<MZ, IonMobility> {
         );
 
         let mut marker_array = DataArray::from_name_type_size(
-            &ArrayType::nonstandard("feature identifier array"),
+            &feature_identifier_array(),
             BinaryDataArrayType::Int32,
             n * BinaryDataArrayType::Int32.size_of(),
         );
@@ -611,19 +663,30 @@ impl BuildFromArrayMap for Feature<MZ, IonMobility> {
         Self::default().arrays_included()
     }
 
+    fn array_specifications() -> Option<Vec<ArraySpecification>> {
+        Self::arrays_required().map(|v| {
+            v.into_iter()
+                .map(|v| {
+                    if v.is_ion_mobility() {
+                        ArraySpecification::AnyIonMobility
+                    } else {
+                        v.into()
+                    }
+                })
+                .collect()
+        })
+    }
+
     fn try_from_arrays(arrays: &BinaryArrayMap) -> Result<Vec<Self>, ArrayRetrievalError> {
         let mz_array = arrays.mzs()?;
         let intensity_array = arrays.intensities()?;
-        let im_array = arrays
-            .get(&ArrayType::RawIonMobilityArray)
-            .or_else(|| arrays.get(&ArrayType::RawDriftTimeArray))
-            .or_else(|| arrays.get(&ArrayType::RawInverseReducedIonMobilityArray))
+        let im_array = ArraySpecification::AnyIonMobility
+            .extract(arrays)
             .ok_or(ArrayRetrievalError::NotFound(
                 ArrayType::RawIonMobilityArray,
             ))?
             .to_f64()?;
-
-        let array_key = ArrayType::nonstandard("feature identifier array");
+        let array_key = feature_identifier_array();
         let marker_array = arrays
             .get(&array_key)
             .ok_or(ArrayRetrievalError::NotFound(array_key))?
@@ -675,7 +738,7 @@ impl BuildArrayMapFrom for ChargedFeature<Mass, IonMobility> {
             ArrayType::IntensityArray,
             ArrayType::RawIonMobilityArray,
             ArrayType::ChargeArray,
-            ArrayType::nonstandard("feature identifier array"),
+            feature_identifier_array(),
         ])
     }
 
@@ -719,7 +782,7 @@ impl BuildArrayMapFrom for ChargedFeature<Mass, IonMobility> {
         );
 
         let mut marker_array = DataArray::from_name_type_size(
-            &ArrayType::nonstandard("feature identifier array"),
+            &feature_identifier_array(),
             BinaryDataArrayType::Int32,
             n * BinaryDataArrayType::Int32.size_of(),
         );
@@ -772,13 +835,26 @@ impl BuildFromArrayMap for ChargedFeature<Mass, IonMobility> {
         Self::default().arrays_included()
     }
 
+    fn array_specifications() -> Option<Vec<ArraySpecification>> {
+        Self::arrays_required().map(|v| {
+            v.into_iter()
+                .map(|v| {
+                    if v.is_ion_mobility() {
+                        ArraySpecification::AnyIonMobility
+                    } else {
+                        v.into()
+                    }
+                })
+                .collect()
+        })
+    }
+
     fn try_from_arrays(arrays: &BinaryArrayMap) -> Result<Vec<Self>, ArrayRetrievalError> {
         let mz_array = arrays.mzs()?;
         let intensity_array = arrays.intensities()?;
-        let im_array = arrays
-            .get(&ArrayType::RawIonMobilityArray)
-            .or_else(|| arrays.get(&ArrayType::RawDriftTimeArray))
-            .or_else(|| arrays.get(&ArrayType::RawInverseReducedIonMobilityArray))
+
+        let im_array = ArraySpecification::AnyIonMobility
+            .extract(arrays)
             .ok_or(ArrayRetrievalError::NotFound(
                 ArrayType::RawIonMobilityArray,
             ))?
@@ -789,7 +865,7 @@ impl BuildFromArrayMap for ChargedFeature<Mass, IonMobility> {
             .ok_or(ArrayRetrievalError::NotFound(ArrayType::ChargeArray))?
             .to_i32()?;
 
-        let array_key = ArrayType::nonstandard("feature identifier array");
+        let array_key = feature_identifier_array();
         let marker_array = arrays
             .get(&array_key)
             .ok_or(ArrayRetrievalError::NotFound(array_key))?
@@ -856,7 +932,7 @@ pub fn feature_identifier_count(
 
 impl BuildFromArrayMap3D for Feature<MZ, IonMobility> {
     fn try_from_arrays_3d(arrays: &BinaryArrayMap3D) -> Result<Vec<Self>, ArrayRetrievalError> {
-        let key = ArrayType::nonstandard("feature identifier array");
+        let key = feature_identifier_array();
         let (n, had_values) = feature_identifier_count(arrays, &key)?;
         if had_values == 0 {
             return Ok(Vec::new());
@@ -894,7 +970,7 @@ impl BuildArrayMap3DFrom for ChargedFeature<Mass, IonMobility> {}
 
 impl BuildFromArrayMap3D for ChargedFeature<Mass, IonMobility> {
     fn try_from_arrays_3d(arrays: &BinaryArrayMap3D) -> Result<Vec<Self>, ArrayRetrievalError> {
-        let key = ArrayType::nonstandard("feature identifier array");
+        let key = feature_identifier_array();
         let (n, had_values) = feature_identifier_count(arrays, &key)?;
         if had_values == 0 {
             return Ok(Vec::new());
@@ -1010,6 +1086,20 @@ impl BuildFromArrayMap for IonMobilityAwareCentroidPeak {
             ArrayType::MeanIonMobilityArray,
         ])
     }
+
+    fn array_specifications() -> Option<Vec<ArraySpecification>> {
+        Self::arrays_required().map(|v| {
+            v.into_iter()
+                .map(|v| {
+                    if v.is_ion_mobility() {
+                        ArraySpecification::AnyIonMobility
+                    } else {
+                        v.into()
+                    }
+                })
+                .collect()
+        })
+    }
 }
 
 /// TODO
@@ -1056,7 +1146,9 @@ impl BuildArrayMapFrom for IonMobilityAwareDeconvolutedPeak {
         intensity_array
             .extend_iter(source.iter().map(|p| p.intensity()))
             .unwrap();
-        im_array.extend_iter(source.iter().map(|p| p.ion_mobility)).unwrap();
+        im_array
+            .extend_iter(source.iter().map(|p| p.ion_mobility))
+            .unwrap();
         charge_array
             .extend_iter(source.iter().map(|p| p.charge))
             .unwrap();
@@ -1106,6 +1198,20 @@ impl BuildFromArrayMap for IonMobilityAwareDeconvolutedPeak {
             ArrayType::ChargeArray,
             ArrayType::MeanIonMobilityArray,
         ])
+    }
+
+    fn array_specifications() -> Option<Vec<ArraySpecification>> {
+        Self::arrays_required().map(|v| {
+            v.into_iter()
+                .map(|v| {
+                    if v.is_ion_mobility() {
+                        ArraySpecification::AnyIonMobility
+                    } else {
+                        v.into()
+                    }
+                })
+                .collect()
+        })
     }
 }
 
