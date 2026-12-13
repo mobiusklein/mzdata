@@ -18,6 +18,7 @@ use quick_xml::{
     events::{BytesEnd, BytesStart, BytesText, Event},
     Error as XMLError, Reader, XmlVersion,
 };
+use thiserror::Error;
 
 use crate::{
     io::{
@@ -2185,9 +2186,12 @@ impl<
     }
 }
 
+#[derive(Debug, Error)]
 enum IndexRecoveryOperation {
+    #[error("An end-of-line character to byte offset mismatch is suspected, the offsets are potentially corrupted")]
     EOLMismatchSuspected,
-    IOFailure(io::Error),
+    #[error("An IO error occurred while trying to verify the byte offset index")]
+    IOFailure(#[from] #[source] io::Error),
 }
 
 impl<
@@ -2242,22 +2246,17 @@ impl<
         trace!("Verifying offset index of length {n}");
         let position = self
             .handle
-            .stream_position()
-            .map_err(IndexRecoveryOperation::IOFailure)?;
+            .stream_position()?;
         if n > 0 {
             // Try to pick a spectrum that's close to the beginning of the file to avoid large
             // amounts of wasted scanning for non-linear files, but pick one far enough in it would
             // be affected by byte drift.
             let center = (n / 2).min(100);
             trace!("Checking offset of {center}th spectrum");
-            let dl = self.detail_level;
-            self.set_detail_level(DetailLevel::MetadataOnly);
-            let s = self.get_spectrum_by_index(center);
-            self.set_detail_level(dl);
+            let s = self.with_detail_level(DetailLevel::MetadataOnly).get_spectrum_by_index(center);
             let s_found = s.is_some_and(|s| s.index() == center);
             if s_found {
-                self.seek(SeekFrom::Start(position))
-                    .map_err(IndexRecoveryOperation::IOFailure)?;
+                self.seek(SeekFrom::Start(position))?;
                 return Ok(());
             } else {
                 match self.handle.fill_buf() {
@@ -2267,8 +2266,7 @@ impl<
                                 let has_windows_eol = *b2 == b'\n';
                                 if has_windows_eol {
                                     warn!("Carriage return line endings detected and offset index is not valid");
-                                    self.seek(SeekFrom::Start(position))
-                                        .map_err(IndexRecoveryOperation::IOFailure)?;
+                                    self.seek(SeekFrom::Start(position))?;
                                     return Err(IndexRecoveryOperation::EOLMismatchSuspected);
                                 }
                             }
@@ -2278,8 +2276,7 @@ impl<
                 }
             }
         }
-        self.seek(SeekFrom::Start(position))
-            .map_err(IndexRecoveryOperation::IOFailure)?;
+        self.seek(SeekFrom::Start(position))?;
         Ok(())
     }
 
