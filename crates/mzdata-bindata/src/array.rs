@@ -43,7 +43,7 @@ use super::encodings::{
 /// as soon as they are ready. If they are operating in lazy mode, the buffers will need to be decoded
 /// explicitly, again using [`DataArray::decode_and_store`] or operations should make as much use of the
 /// copied arrays as possible instead.
-#[derive(Default, Clone)]
+#[derive(Default, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct DataArray {
     /// The raw data of the array, stored in a variety of states controlled by [`Self::Compression`], as native bytes
@@ -130,6 +130,12 @@ impl<'transient, 'lifespan: 'transient> DataArray {
             unit: name.preferred_unit().unwrap_or_default(),
             ..Default::default()
         }
+    }
+
+    pub fn from_name_iter<T>(name: &ArrayType, iter: impl IntoIterator<Item=T>) -> Self where DataArray: FromIterator<T> {
+        let mut this = Self::from_iter(iter);
+        this.name = name.clone();
+        this
     }
 
     /// Extract a subrange of the encoded byte buffer as a new [`DataArray`].
@@ -1378,6 +1384,54 @@ impl<'transient, 'lifespan: 'transient> ByteArrayViewMut<'transient, 'lifespan> 
 }
 
 mzdata_param::impl_param_described_deferred!(DataArray);
+
+macro_rules! data_array_from_iter {
+    ($t:ty, $bd:expr) => {
+        impl FromIterator<$t> for DataArray {
+            fn from_iter<I: IntoIterator<Item = $t>>(iter: I) -> Self {
+                let mut this = DataArray::new();
+                this.dtype = $bd;
+                this.compression = BinaryCompressionType::Decoded;
+                let it = iter.into_iter();
+                if let (_, Some(z)) = it.size_hint() {
+                    this.data.reserve(z * this.dtype.size_of());
+                }
+                for value in it {
+                    this.data.extend_from_slice(&value.to_le_bytes());
+                }
+                this.item_count = num::NonZero::try_from(this.data.len() / this.dtype.size_of()).ok();
+                this
+            }
+        }
+    };
+}
+
+data_array_from_iter!(f64, BinaryDataArrayType::Float64);
+data_array_from_iter!(f32, BinaryDataArrayType::Float32);
+data_array_from_iter!(i64, BinaryDataArrayType::Int64);
+data_array_from_iter!(i32, BinaryDataArrayType::Int32);
+
+impl<'a> FromIterator<&'a str> for DataArray {
+    fn from_iter<I: IntoIterator<Item = &'a str>>(iter: I) -> Self {
+        let mut this = DataArray::new();
+        this.dtype = BinaryDataArrayType::ASCII;
+        this.compression = BinaryCompressionType::Decoded;
+        let it = iter.into_iter();
+        if let (_, Some(z)) = it.size_hint() {
+            this.data.reserve(z * this.dtype.size_of());
+        }
+        let mut i = 0;
+        for s in it {
+            let b = s.as_bytes();
+            this.data.extend_from_slice(b);
+            this.data.push(b'\0');
+            i += 1;
+        }
+        this.item_count = i.try_into().ok();
+        this
+    }
+}
+
 
 /// Represent a slice of a [`DataArray`] that manages offsets and decoding automatically.
 ///
