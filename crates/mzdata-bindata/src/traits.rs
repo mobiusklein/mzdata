@@ -1,3 +1,4 @@
+use std::iter::FusedIterator;
 use std::marker::PhantomData;
 use std::mem;
 use std::borrow::Cow;
@@ -295,12 +296,14 @@ pub trait ByteArrayViewMut<'transient, 'lifespan: 'transient>:
     fn set_data_processing_reference(&mut self, data_processing_reference: Option<Box<str>>) {}
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct DataSliceIter<'a, T: Pod> {
     buffer: Cow<'a, [u8]>,
     i: usize,
     _t: PhantomData<T>
 }
+
+impl<'a, T: Pod> FusedIterator for DataSliceIter<'a, T> {}
 
 impl<T: Pod> ExactSizeIterator for DataSliceIter<'_, T> {
     fn len(&self) -> usize {

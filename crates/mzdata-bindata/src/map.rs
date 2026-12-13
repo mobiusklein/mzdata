@@ -40,6 +40,14 @@ pub struct BinaryArrayMap {
     pub byte_buffer_map: HashMap<ArrayType, DataArray>,
 }
 
+impl From<HashMap<ArrayType, DataArray>> for BinaryArrayMap {
+    fn from(value: HashMap<ArrayType, DataArray>) -> Self {
+        Self {
+            byte_buffer_map: value
+        }
+    }
+}
+
 impl BinaryArrayMap {
     pub fn new() -> BinaryArrayMap {
         BinaryArrayMap {
@@ -205,6 +213,25 @@ impl BinaryArrayMap {
         self.byte_buffer_map.clear();
     }
 
+    /// Remove a specific [`ArrayType`] from the map if present and returns it
+    pub fn remove(&mut self, array_type: &ArrayType) -> Option<DataArray> {
+        self.byte_buffer_map.remove(array_type)
+    }
+
+    pub fn keys(&self) -> std::collections::hash_map::Keys<'_, ArrayType, DataArray> {
+        self.byte_buffer_map.keys()
+    }
+
+    pub fn values(&self) -> std::collections::hash_map::Values<'_, ArrayType, DataArray> {
+        self.byte_buffer_map.values()
+    }
+
+    pub fn values_mut(
+        &mut self,
+    ) -> std::collections::hash_map::ValuesMut<'_, ArrayType, DataArray> {
+        self.byte_buffer_map.values_mut()
+    }
+
     /// Search for a specific m/z within a specified [`Tolerance`].
     ///
     /// This effectively calls [`BinaryArrayMap::mzs`] to get the m/z array and then
@@ -217,7 +244,7 @@ impl BinaryArrayMap {
                 Err(i) => i,
             };
             if i >= mzs.len() {
-                return None
+                return None;
             }
             let mut best_error = error_tolerance.call(query, mzs[i]).abs();
 
@@ -316,8 +343,12 @@ impl BinaryArrayMap {
                     let view = v.coerce_mut::<i32>()?;
                     tracks.push((view.as_mut_ptr() as *mut c_void, v.dtype))
                 }
-                BinaryDataArrayType::ASCII => todo!(),
-                BinaryDataArrayType::Unknown => todo!(),
+                BinaryDataArrayType::ASCII => {
+                    log::warn!("ASCII arrays cannot be re-ordered due to variable content size")
+                },
+                BinaryDataArrayType::Unknown => {
+                    log::warn!("Unknown data type arrays cannot be re-ordered due to unknown content size")
+                },
             }
         }
 
@@ -330,31 +361,23 @@ impl BinaryArrayMap {
                     if mask[next_idx] == TOMBSTONE {
                         break;
                     }
-                    for (dat, dtype) in tracks.iter_mut () {
+                    for (dat, dtype) in tracks.iter_mut() {
                         match dtype {
-                            BinaryDataArrayType::Float64 => {
-                                unsafe {
-                                    let v = core::slice::from_raw_parts_mut(*dat as *mut f64, n);
-                                    v.swap(current_idx, next_idx);
-                                }
+                            BinaryDataArrayType::Float64 => unsafe {
+                                let v = core::slice::from_raw_parts_mut(*dat as *mut f64, n);
+                                v.swap(current_idx, next_idx);
                             },
-                            BinaryDataArrayType::Float32 => {
-                                unsafe {
-                                    let v = core::slice::from_raw_parts_mut(*dat as *mut f32, n);
-                                    v.swap(current_idx, next_idx);
-                                }
+                            BinaryDataArrayType::Float32 => unsafe {
+                                let v = core::slice::from_raw_parts_mut(*dat as *mut f32, n);
+                                v.swap(current_idx, next_idx);
                             },
-                            BinaryDataArrayType::Int64 => {
-                                unsafe {
-                                    let v = core::slice::from_raw_parts_mut(*dat as *mut i64, n);
-                                    v.swap(current_idx, next_idx);
-                                }
+                            BinaryDataArrayType::Int64 => unsafe {
+                                let v = core::slice::from_raw_parts_mut(*dat as *mut i64, n);
+                                v.swap(current_idx, next_idx);
                             },
-                            BinaryDataArrayType::Int32 => {
-                                unsafe {
-                                    let v = core::slice::from_raw_parts_mut(*dat as *mut i32, n);
-                                    v.swap(current_idx, next_idx);
-                                }
+                            BinaryDataArrayType::Int32 => unsafe {
+                                let v = core::slice::from_raw_parts_mut(*dat as *mut i32, n);
+                                v.swap(current_idx, next_idx);
                             },
                             BinaryDataArrayType::Unknown => todo!(),
                             BinaryDataArrayType::ASCII => todo!(),
@@ -488,11 +511,9 @@ impl BinaryArrayMap {
     /// save that the forced storage type is [`BinaryArrayDataType::Float32`].
     pub fn intensities_mut(&mut self) -> Result<&mut [f32], ArrayRetrievalError> {
         if let Some(arr) = self.get_mut(&ArrayType::IntensityArray) {
-            arr
-                .decode_and_store()
+            arr.decode_and_store()
                 .inspect_err(|e| log::error!("Failed to decode intensity array: {e}"))?;
-            arr
-                .store_as(BinaryDataArrayType::Float32)
+            arr.store_as(BinaryDataArrayType::Float32)
                 .inspect_err(|e| log::error!("Failed to decode intensity array: {e}"))?;
             arr.coerce_mut()
         } else {
@@ -515,8 +536,7 @@ impl BinaryArrayMap {
     pub fn charge_mut(&mut self) -> Result<&mut [i32], ArrayRetrievalError> {
         if let Some(arr) = self.get_mut(&ArrayType::ChargeArray) {
             arr.decode_and_store()?;
-            arr
-                .store_as(BinaryDataArrayType::Int32)
+            arr.store_as(BinaryDataArrayType::Int32)
                 .inspect_err(|e| log::error!("Failed to decode charge array: {e}"))?;
             arr.coerce_mut()
         } else {
@@ -576,6 +596,38 @@ impl IntoIterator for BinaryArrayMap {
 
     fn into_iter(self) -> Self::IntoIter {
         self.byte_buffer_map.into_iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a BinaryArrayMap {
+    type Item = (&'a ArrayType, &'a DataArray);
+
+    type IntoIter = std::collections::hash_map::Iter<'a, ArrayType, DataArray>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a mut BinaryArrayMap {
+    type Item = (&'a ArrayType, &'a mut DataArray);
+
+    type IntoIter = std::collections::hash_map::IterMut<'a, ArrayType, DataArray>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter_mut()
+    }
+}
+
+impl PartialEq for BinaryArrayMap {
+    fn eq(&self, other: &Self) -> bool {
+        self.len() == other.len() && self.iter().zip(other.iter()).all(|(a, b)| a == b)
+    }
+}
+
+impl FromIterator<DataArray> for BinaryArrayMap {
+    fn from_iter<I: IntoIterator<Item = DataArray>>(iter: I) -> Self {
+        HashMap::from_iter(iter.into_iter().map(|v| (v.name.clone(), v))).into()
     }
 }
 
@@ -669,6 +721,46 @@ macro_rules! _populate_stacked_array_from {
     };
 }
 
+fn search_near(values: &[f64], query: f64, error_tolerance: Tolerance) -> Option<usize> {
+    let (lower, _upper) = error_tolerance.bounds(query);
+    let i = match values[..].binary_search_by(|m| m.total_cmp(&lower)) {
+        Ok(i) => i,
+        Err(i) => i,
+    };
+    if i >= values.len() {
+        return None;
+    }
+    let mut best_error = error_tolerance.call(query, values[i]).abs();
+
+    let mut best_index = i;
+    let mut index = i + 1;
+    while index < values.len() {
+        let error = error_tolerance.call(query, values[index]).abs();
+        if error < best_error {
+            best_index = index;
+            best_error = error;
+        }
+        index += 1;
+    }
+
+    index = i;
+    while index > 0 {
+        index = index.saturating_sub(1);
+        let error = error_tolerance.call(query, values[index]).abs();
+        if error < best_error {
+            best_index = index;
+            best_error = error;
+        }
+    }
+
+    if best_error < error_tolerance.tol() {
+        Some(best_index)
+    } else {
+        None
+    }
+}
+
+
 /// Represent a set of [`BinaryArrayMap`] that has been split across an
 /// ion mobility dimension.
 ///
@@ -692,7 +784,7 @@ pub struct BinaryArrayMap3D {
     pub additional_arrays: BinaryArrayMap,
     #[cfg_attr(feature = "serde", serde_as(as = "Vec<(_, _)>"))]
     ion_mobility_index: HashMap<NonNaNF64, usize, BuildHasherDefault<IdentityHasher<NonNaNF64>>>,
-    parameters_of: HashMap<ArrayType, mzdata_param::ParamList>
+    parameters_of: HashMap<ArrayType, mzdata_param::ParamList>,
 }
 
 impl BinaryArrayMap3D {
@@ -706,18 +798,19 @@ impl BinaryArrayMap3D {
         ion_mobility_type: ArrayType,
         ion_mobility_unit: Unit,
     ) -> BinaryArrayMap3D {
-        let ion_mobility_index: HashMap<_, _, BuildHasherDefault<IdentityHasher<NonNaNF64>>> = ion_mobility_dimension
-            .iter()
-            .copied()
-            .enumerate()
-            .map(|(i, f)| {
-                (
-                    NonNaNF64::wrap(f)
-                        .unwrap_or_else(|| panic!("Expected non-NaN value for ion mobility")),
-                    i,
-                )
-            })
-            .collect();
+        let ion_mobility_index: HashMap<_, _, BuildHasherDefault<IdentityHasher<NonNaNF64>>> =
+            ion_mobility_dimension
+                .iter()
+                .copied()
+                .enumerate()
+                .map(|(i, f)| {
+                    (
+                        NonNaNF64::wrap(f)
+                            .unwrap_or_else(|| panic!("Expected non-NaN value for ion mobility")),
+                        i,
+                    )
+                })
+                .collect();
         let mut arrays = Vec::new();
         arrays.resize_with(ion_mobility_dimension.len(), BinaryArrayMap::default);
         Self {
@@ -794,7 +887,10 @@ impl BinaryArrayMap3D {
 
     /// A lower level create or update version of [`Self::insert_params_of`] that uses the
     /// underlying [`HashMap`]'s Entry API
-    pub fn params_of_entry(&mut self, array_type: ArrayType) -> std::collections::hash_map::Entry<'_, ArrayType, Vec<Param>> {
+    pub fn params_of_entry(
+        &mut self,
+        array_type: ArrayType,
+    ) -> std::collections::hash_map::Entry<'_, ArrayType, Vec<Param>> {
         self.parameters_of.entry(array_type)
     }
 
@@ -807,7 +903,11 @@ impl BinaryArrayMap3D {
     /// - [`Self::params_of_mut`] to mutate existing [`ParamList`] for extant [`ArrayType`]
     /// - [`Self::params_of_entry`] to create or modify the [`ParamList`] using a lower
     /// level Entry API
-    pub fn insert_params_of(&mut self, array_type: ArrayType, params: Vec<Param>) -> Option<Vec<Param>> {
+    pub fn insert_params_of(
+        &mut self,
+        array_type: ArrayType,
+        params: Vec<Param>,
+    ) -> Option<Vec<Param>> {
         self.parameters_of.insert(array_type, params)
     }
 
@@ -834,30 +934,9 @@ impl BinaryArrayMap3D {
         ion_mobility: f64,
         error_tolerance: f64,
     ) -> Option<(&BinaryArrayMap, f64)> {
-        match self
-            .ion_mobility_dimension
-            .binary_search_by(|x: &f64| x.total_cmp(&ion_mobility))
-        {
-            Ok(i) => {
-                let delta = ion_mobility - self.ion_mobility_dimension[i];
-                if delta.abs() <= error_tolerance {
-                    self.arrays.get(i).map(|a| (a, delta))
-                } else {
-                    None
-                }
-            }
-            Err(i) => {
-                if self.arrays.is_empty() {
-                    return None;
-                }
-                let delta = ion_mobility - self.ion_mobility_dimension[i];
-                if delta.abs() <= error_tolerance {
-                    self.arrays.get(i).map(|a| (a, delta))
-                } else {
-                    None
-                }
-            }
-        }
+        let index = search_near(&self.ion_mobility_dimension, ion_mobility, Tolerance::Da(error_tolerance))?;
+        let delta = self.ion_mobility_dimension[index] - ion_mobility;
+        self.arrays.get(index).map(|a| (a, delta))
     }
 
     /// Perform a binary search on the ion mobility dimension and find the nearest
@@ -865,7 +944,11 @@ impl BinaryArrayMap3D {
     ///
     /// Unlike [`Self::search_ion_mobility`], this returns the index in the ion mobility
     /// dimension that matched and the ion mobility value at that index.
-    pub fn search_ion_mobility_index(&self, ion_mobility: f64, error_tolerance: f64) -> Option<(usize, f64)> {
+    pub fn search_ion_mobility_index(
+        &self,
+        ion_mobility: f64,
+        error_tolerance: f64,
+    ) -> Option<(usize, f64)> {
         match self
             .ion_mobility_dimension
             .binary_search_by(|x: &f64| x.total_cmp(&ion_mobility))
@@ -994,7 +1077,7 @@ impl BinaryArrayMap3D {
             log::debug!("Unsorted unstack");
         }
 
-        for (k, v) in destination.iter_mut(){
+        for (k, v) in destination.iter_mut() {
             if let Some(pars) = self.parameters_of.get(k) {
                 v.params_mut().extend(pars.iter().cloned());
             }
@@ -1049,7 +1132,8 @@ impl BinaryArrayMap3D {
                 continue;
             }
             if !array.params().is_empty() {
-                this.parameters_of.insert(array_type.clone(), array.params().to_vec());
+                this.parameters_of
+                    .insert(array_type.clone(), array.params().to_vec());
             }
             match array.dtype() {
                 BinaryDataArrayType::Unknown => {
@@ -1128,8 +1212,6 @@ impl TryFrom<&BinaryArrayMap3D> for BinaryArrayMap {
         value.unstack()
     }
 }
-
-
 
 #[cfg(test)]
 mod test {
@@ -1212,23 +1294,29 @@ mod test {
         map.add(arr2);
         map.sort_by_array(&ArrayType::MZArray)?;
         let arr = map.mzs()?;
-        let (_, state) = arr.iter().copied().fold((-f64::INFINITY, true), |(last, state), next|{
-            if !state {
-                (last, state)
-            } else {
-                (next, last <= next)
-            }
-        });
+        let (_, state) = arr
+            .iter()
+            .copied()
+            .fold((-f64::INFINITY, true), |(last, state), next| {
+                if !state {
+                    (last, state)
+                } else {
+                    (next, last <= next)
+                }
+            });
         assert!(state, "Failed to sort m/z array {arr:?}");
 
         let arr = map.get(&ArrayType::TimeArray).unwrap().to_f64()?;
-        let (_, state) = arr.iter().copied().fold((-f64::INFINITY, true), |(last, state), next|{
-            if !state {
-                (last, state)
-            } else {
-                (next, last <= next)
-            }
-        });
+        let (_, state) = arr
+            .iter()
+            .copied()
+            .fold((-f64::INFINITY, true), |(last, state), next| {
+                if !state {
+                    (last, state)
+                } else {
+                    (next, last <= next)
+                }
+            });
         assert!(state, "Failed to sort parallel array {arr:?}");
         Ok(())
     }
