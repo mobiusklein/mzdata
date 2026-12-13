@@ -7,16 +7,12 @@ use thiserror::Error;
 
 use mzpeaks::{
     feature::{ChargedFeature, Feature, FeatureLike},
-    DeconvolutedCentroidLike, IonMobility, KnownCharge, Mass, MZ,
-    CentroidLike,
+    CentroidLike, DeconvolutedCentroidLike, IonMobility, KnownCharge, Mass, MZ,
 };
 
 use crate::spectrum::group::IonMobilityFrameGroupingIterator;
 use crate::spectrum::spectrum_types::MultiLayerSpectrum;
-use crate::spectrum::{
-    IonMobilityFrameLike,
-    MultiLayerIonMobilityFrame,
-};
+use crate::spectrum::{IonMobilityFrameLike, MultiLayerIonMobilityFrame};
 use crate::{
     io::{DetailLevel, OffsetIndex},
     prelude::{MSDataFileMetadata, SpectrumLike},
@@ -51,6 +47,27 @@ pub trait IonMobilityFrameSource<
     /// depend upon the underlying reader.
     fn set_detail_level(&mut self, detail_level: DetailLevel);
 
+    /// Create a [`DetailLevelGuard`] instance wrapping this instance that will restore the current
+    /// [`DetailLevel`] when it drops, but will have use `detail_level` while the guard lives.
+    /// ```no_compile
+    /// // `self` is at detail level `DetailLevel::Full`
+    /// let mut this = self.with_detail_level(DetailLevel::MetadataOnly);
+    /// let s = this.get_frame_by_index(0);
+    /// drop(this); // the guard drops, restoring the detail level
+    /// // `self` is again at detail level `DetailLevel::Full` but `s` was read with `DetailLevel::MetadataOnly`
+    /// ```
+    /// # See also
+    /// [`Self::set_detail_level`] and note about reader types and detail levels
+    fn with_detail_level(&mut self, detail_level: DetailLevel) -> DetailLevelGuard<'_, Self>
+    where
+        Self: Sized,
+    {
+        let level = *self.detail_level();
+        let mut guard = DetailLevelGuard::new(self, level, Self::set_detail_level);
+        guard.set_detail_level(detail_level);
+        guard
+    }
+
     /// Retrieve a frame by it's native ID
     fn get_frame_by_id(&mut self, id: &str) -> Option<S>;
 
@@ -72,9 +89,14 @@ pub trait IonMobilityFrameSource<
         if lo == hi {
             return None;
         }
+
+        let level = *self.detail_level();
+        let mut this = DetailLevelGuard::new(self, level, Self::set_detail_level);
+        this.set_detail_level(DetailLevel::MetadataOnly);
+
         while hi != lo {
             let mid = (hi + lo) / 2;
-            let scan = self.get_frame_by_index(mid)?;
+            let scan = this.get_frame_by_index(mid)?;
             let scan_time = scan.start_time();
             let err = (scan_time - time).abs();
 
@@ -90,7 +112,12 @@ pub trait IonMobilityFrameSource<
                 lo = mid;
             }
         }
-        best_match
+        drop(this);
+        if matches!(level, DetailLevel::MetadataOnly) {
+            best_match
+        } else {
+            best_match.and_then(|v| self.get_frame_by_index(v.index()))
+        }
     }
 
     /// Retrieve the number of frames in source file
@@ -133,7 +160,7 @@ pub trait IonMobilityFrameSource<
     /// Get the nth [`IonMobilityFrameGroup`] from this source
     fn get_group_by_index(&mut self, index: usize) -> Option<IonMobilityFrameGroup<C, D, S>>
     where
-        Self: Sized
+        Self: Sized,
     {
         self.groups().nth(index)
     }
@@ -915,7 +942,7 @@ where
     fn start_from_index(&mut self, index: usize) -> Result<&mut Self, IonMobilityFrameAccessError> {
         match self.source.start_from_index(index) {
             Ok(_) => Ok(self),
-            Err(e) => Err(e.into())
+            Err(e) => Err(e.into()),
         }
     }
 
@@ -1047,6 +1074,21 @@ mod async_traits {
         /// depend upon the underlying reader.
         fn set_detail_level(&mut self, detail_level: DetailLevel);
 
+        /// Create a [`DetailLevelGuard`] instance wrapping this instance that will restore the current
+        /// [`DetailLevel`] when it drops, but will have use `detail_level` while the guard lives.
+        ///
+        /// # See also
+        /// [`Self::set_detail_level`] and note about reader types and detail levels
+        fn with_detail_level(&mut self, detail_level: DetailLevel) -> DetailLevelGuard<'_, Self>
+        where
+            Self: Sized,
+        {
+            let level = *self.detail_level();
+            let mut guard = DetailLevelGuard::new(self, level, Self::set_detail_level);
+            guard.set_detail_level(detail_level);
+            guard
+        }
+
         /// Retrieve a frame by it's native ID
         fn get_frame_by_id(&mut self, id: &str) -> impl Future<Output = Option<S>>;
 
@@ -1076,6 +1118,7 @@ mod async_traits {
                 }
 
                 let original_detail_level = *self.detail_level();
+
                 let reader =
                     DetailLevelGuard::new(self, original_detail_level, Self::set_detail_level);
                 reader.source.set_detail_level(DetailLevel::MetadataOnly);

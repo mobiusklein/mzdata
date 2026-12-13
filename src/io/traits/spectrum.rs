@@ -46,6 +46,25 @@ pub trait SpectrumSource<
     /// depend upon the underlying reader.
     fn set_detail_level(&mut self, detail_level: DetailLevel);
 
+    /// Create a [`DetailLevelGuard`] instance wrapping this instance that will restore the current
+    /// [`DetailLevel`] when it drops, but will have use `detail_level` while the guard lives.
+    ///
+    /// ```no_compile
+    /// // `self` is at detail level `DetailLevel::Full`
+    /// let mut this = self.with_detail_level(DetailLevel::MetadataOnly);
+    /// let s = this.get_spectrum_by_index(0);
+    /// drop(this); // the guard drops, restoring the detail level
+    /// // `self` is again at detail level `DetailLevel::Full` but `s` was read with `DetailLevel::MetadataOnly`
+    /// ```
+    /// # See also
+    /// [`Self::set_detail_level`] and note about reader types and detail levels
+    fn with_detail_level(&mut self, detail_level: DetailLevel) -> DetailLevelGuard<'_, Self> where Self: Sized {
+        let level = *self.detail_level();
+        let mut guard = DetailLevelGuard::new(self, level, Self::set_detail_level);
+        guard.set_detail_level(detail_level);
+        guard
+    }
+
     /// Retrieve a spectrum by it's native ID
     fn get_spectrum_by_id(&mut self, id: &str) -> Option<S>;
 
@@ -73,12 +92,12 @@ pub trait SpectrumSource<
         }
 
         let original_detail_level = *self.detail_level();
-        let reader = DetailLevelGuard::new(self, original_detail_level, Self::set_detail_level);
-        reader.source.set_detail_level(DetailLevel::MetadataOnly);
-        let search_detail_level = *reader.source.detail_level();
+        let mut reader = DetailLevelGuard::new(self, original_detail_level, Self::set_detail_level);
+        reader.set_detail_level(DetailLevel::MetadataOnly);
+        let search_detail_level = *reader.detail_level();
         while hi != lo {
             let mid = (hi + lo) / 2;
-            let scan = reader.source.get_spectrum_by_index(mid)?;
+            let scan = reader.get_spectrum_by_index(mid)?;
             let scan_time = scan.start_time();
             let err = (scan_time - time).abs();
 
@@ -1208,6 +1227,18 @@ mod async_traits {
         /// behavior when requesting one of those levels will
         /// depend upon the underlying reader.
         fn set_detail_level(&mut self, detail_level: DetailLevel);
+
+    /// Create a [`DetailLevelGuard`] instance wrapping this instance that will restore the current
+    /// [`DetailLevel`] when it drops, but will have use `detail_level` while the guard lives.
+    ///
+    /// # See also
+    /// [`Self::set_detail_level`] and note about reader types and detail levels
+    fn with_detail_level(&mut self, detail_level: DetailLevel) -> DetailLevelGuard<'_, Self> where Self: Sized {
+        let level = *self.detail_level();
+        let mut guard = DetailLevelGuard::new(self, level, Self::set_detail_level);
+        guard.set_detail_level(detail_level);
+        guard
+    }
 
         /// Retrieve a spectrum by it's native ID
         fn get_spectrum_by_id(&mut self, id: &str) -> impl Future<Output = Option<S>>;
