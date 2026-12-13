@@ -1025,7 +1025,7 @@ impl<
         spectrum: &mut MultiLayerSpectrum<C, D>,
     ) -> Result<(), MzMLParserError> {
         if let Some(ref mut arrays) = spectrum.arrays {
-            for array in arrays.byte_buffer_map.values_mut() {
+            for array in arrays.values_mut() {
                 // Look for IBD parameters we stored during parsing
                 let offset_param = array.params.as_ref().and_then(|params| {
                     params
