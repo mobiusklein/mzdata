@@ -29,8 +29,8 @@ use crate::{
         bindata::{ArrayRetrievalError, BinaryArrayMap3D},
         Activation, ArrayType, BinaryArrayMap, BinaryDataArrayType, Chromatogram,
         ChromatogramDescription, ChromatogramType, DataArray, IonMobilityFrameDescription,
-        IsolationWindow, MultiLayerIonMobilityFrame, MultiLayerSpectrum,
-        Precursor, ScanCombination, ScanEvent, ScanWindow, SelectedIon, SignalContinuity,
+        IsolationWindow, MultiLayerIonMobilityFrame, MultiLayerSpectrum, Precursor,
+        ScanCombination, ScanEvent, ScanWindow, SelectedIon, SignalContinuity,
     },
     Param,
 };
@@ -43,13 +43,14 @@ use timsrust::{
     Metadata, TimsRustError,
 };
 
+#[allow(unused_imports)]
 use super::{
     arrays::{consolidate_peaks, FrameToArraysMapper},
     calibration::{CalibrationParameters, MzCalibrationModel, TimsCalibrationModel},
     constants::{InstrumentSource, MsMsType},
     sql::{
         ChromatographyData, FromSQL, PasefPrecursor, RawTDFSQLReader, SQLDIAFrameMsMsWindow,
-        SQLFrame, SQLPasefFrameMsMs, SQLPrecursor, TDFMSnFacet,
+        SQLFrame, SQLPRMFrameMSMS, SQLPRMTarget, SQLPasefFrameMsMs, SQLPrecursor, TDFMSnFacet,
     },
 };
 
@@ -62,14 +63,14 @@ fn inverse_reduce_ion_mobility_param(value: f64) -> Param {
 }
 
 #[derive(Debug, Clone)]
-pub struct IndexExtry {
+pub struct IndexEntry {
     pub frame: Arc<SQLFrame>,
     pub index: usize,
     pub parent_index: Option<usize>,
     pub tdf_facet: TDFMSnFacet,
 }
 
-impl IndexExtry {
+impl IndexEntry {
     pub fn new(
         frame: Arc<SQLFrame>,
         index: usize,
@@ -133,6 +134,10 @@ impl IndexExtry {
     pub fn dia_window(&self) -> Option<&SQLDIAFrameMsMsWindow> {
         self.tdf_facet.dia_window()
     }
+
+    pub fn prm_pasef(&self) -> Option<(&SQLPRMFrameMSMS, &SQLPRMTarget)> {
+        self.tdf_facet.prm_pasef()
+    }
 }
 
 /// An ion mobility frame reader for Bruker TDF file format. It supports the same
@@ -149,22 +154,66 @@ pub struct TDFFrameReaderType<
     metadata: timsrust::Metadata,
     frame_reader: timsrust::readers::FrameReader,
     tdf_reader: RawTDFSQLReader,
-    entry_index: Vec<IndexExtry>,
+    entry_index: Vec<IndexEntry>,
     window_group_index: DIAFrameWindowMap,
+    prm_group_index: PRMFrameMap,
     index: usize,
     offset_index: OffsetIndex,
     calibration_models: CalibrationParameters,
     export_models_as_params: bool,
     file_metadata: FileMetadataConfig,
     pub detail_level: DetailLevel,
-
+    acquisition_modes: AcquisitionModes,
     // SpectrumList attributes
-    pub run: MassSpectrometryRun,
     _c: PhantomData<C>,
     _d: PhantomData<D>,
 }
 
+#[allow(unused)]
+#[derive(Debug, Default, Clone, Copy)]
+struct AcquisitionModes {
+    pasef: bool,
+    dia_pasef: bool,
+    prm_pasef: bool,
+    diagonal_pasef: bool,
+}
+
+impl AcquisitionModes {
+    fn new(pasef: bool, dia_pasef: bool, prm_pasef: bool, diagonal_pasef: bool) -> Self {
+        Self {
+            pasef,
+            dia_pasef,
+            prm_pasef,
+            diagonal_pasef,
+        }
+    }
+
+    fn build(reader: &RawTDFSQLReader) -> Self {
+        let pasef = reader.is_dda_pasef().unwrap_or_default();
+        let dia_pasef = reader.is_dia_pasef().unwrap_or_default();
+        let prm_pasef = reader.is_prm_pasef().unwrap_or_default();
+
+        let conn = reader.connection();
+
+        let max_window_count = conn
+            .query_row("SELECT MAX(ct) FROM (SELECT COUNT(1) as ct FROM DiaFrameMsMsWindows GROUP BY WindowGroup)", [], |row| {
+                let v: usize = row.get(0)?;
+                Ok(v)
+            })
+            .unwrap_or_default();
+        let max_scan_count: usize = conn
+            .query_row("SELECT MAX(NumScans) FROM Frames", [], |row| row.get(0))
+            .unwrap_or_default();
+
+        let diagonal_pasef = (max_scan_count - max_window_count) < 10;
+
+        Self::new(pasef, dia_pasef, prm_pasef, diagonal_pasef)
+    }
+}
+
 type DIAFrameWindowMap = HashMap<u32, Vec<Arc<SQLDIAFrameMsMsWindow>>, BuildIdentityHasher<u32>>;
+type PRMFrameMap =
+    HashMap<usize, Vec<(Arc<SQLPRMFrameMSMS>, Arc<SQLPRMTarget>)>, BuildIdentityHasher<usize>>;
 
 impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownCharge>
     TDFFrameReaderType<C, D>
@@ -268,6 +317,8 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
                 })
                 .unwrap_or_default();
 
+        let acquisition_modes = AcquisitionModes::build(&tdf_reader);
+
         // The m/z models aren't consistently good enough, or at least my translations aren't
         // calibration_models.mz_enabled = false;
 
@@ -281,10 +332,10 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
             calibration_models,
             file_metadata: FileMetadataConfig::default(),
             export_models_as_params: false,
-            run: MassSpectrometryRun::default(),
             detail_level,
             window_group_index: Default::default(),
-
+            prm_group_index: Default::default(),
+            acquisition_modes,
             _c: PhantomData,
             _d: PhantomData,
         };
@@ -362,7 +413,12 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
                     #[allow(clippy::let_and_return)]
                     total
                 },
-                MsMsType::PRMPASEF => todo!(),
+                MsMsType::PRMPASEF => {
+                    conn.query_row(r#"SELECT SUM(TargetsPerFrame) FROM
+                    (SELECT COUNT(Target) as TargetsPerFrame FROM PrmFrameMsMsInfo GROUP BY Frame)"#,
+                    [],
+                    |row| row.get(0))?
+                },
             };
             entry_count_guess += entry_count;
         }
@@ -384,8 +440,31 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
         Ok(window_groups)
     }
 
+    fn build_prm_index(&self) -> PRMFrameMap {
+        let conn = self.tdf_reader.connection();
+        let targets: HashMap<_, _> = SQLPRMTarget::read_from(&conn, [])
+            .map(|v| v.into_iter().map(|v| (v.id, Arc::new(v))).collect())
+            .unwrap_or_default();
+        let mut index: PRMFrameMap = Default::default();
+        for frame in SQLPRMFrameMSMS::read_from(&conn, [])
+            .unwrap_or_default()
+            .into_iter()
+            .map(Arc::new)
+        {
+            let t = targets
+                .get(&frame.target_id)
+                .expect("Mismatch between PRM target index and PRMPasef frame index");
+            index
+                .entry(frame.frame)
+                .or_default()
+                .push((frame, t.clone()))
+        }
+        index
+    }
+
     fn build_index(&mut self) -> Result<(), Error> {
         self.window_group_index = self.build_window_index()?;
+        self.prm_group_index = self.build_prm_index();
 
         let (entry_guess, _frame_types) = self
             .guess_number_of_entries()
@@ -429,7 +508,7 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
                     let i = index_entries.len();
                     last_parent = i;
                     parent_index.insert(frame.id, i);
-                    index_entries.push(IndexExtry::new(frame, i, None, TDFMSnFacet::None));
+                    index_entries.push(IndexEntry::new(frame, i, None, TDFMSnFacet::None));
                 }
                 MsMsType::DDAPASEF => {
                     let pasef_infos = pasef_msms_info.get(&(frame.id as u32)).unwrap();
@@ -439,7 +518,7 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
                             .cloned();
                         if let Some(precursor) = precursors {
                             let parent = parent_index.get(&precursor.precursor_frame).copied();
-                            let entry = IndexExtry::new(
+                            let entry = IndexEntry::new(
                                 frame.clone(),
                                 index_entries.len(),
                                 parent,
@@ -452,7 +531,7 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
                 MsMsType::DIAPASEF => {
                     let group_id = self.tdf_reader.dia_window_group_for(frame.id)?;
                     for window in self.window_group_index.get(&group_id).into_iter().flatten() {
-                        let entry = IndexExtry::new(
+                        let entry = IndexEntry::new(
                             frame.clone(),
                             index_entries.len(),
                             Some(last_parent),
@@ -461,7 +540,20 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
                         index_entries.push(entry);
                     }
                 }
-                MsMsType::PRMPASEF => todo!(),
+                MsMsType::PRMPASEF => {
+                    let targets = self
+                        .prm_group_index
+                        .get(&frame.id)
+                        .ok_or_else(|| Error::QueryReturnedNoRows)?;
+                    for (frame_info, target) in targets {
+                        index_entries.push(IndexEntry::new(
+                            frame.clone(),
+                            index_entries.len(),
+                            Some(last_parent),
+                            TDFMSnFacet::PRMPasef(frame_info.clone(), target.clone()),
+                        ));
+                    }
+                }
                 MsMsType::MRM => todo!(),
                 MsMsType::Unknown => todo!(),
             }
@@ -543,13 +635,13 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
             .unwrap()
     }
 
-    fn index_by_time(&self, time: f64) -> Option<&IndexExtry> {
+    fn index_by_time(&self, time: f64) -> Option<&IndexEntry> {
         let n = self.entry_index.len();
         let mut lo: usize = 0;
         let mut hi: usize = n;
 
         let mut best_error: f64 = f64::INFINITY;
-        let mut best_match: Option<&IndexExtry> = None;
+        let mut best_match: Option<&IndexEntry> = None;
 
         if lo == hi {
             return None;
@@ -641,33 +733,23 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
                         "Extracting {index} as PasefFrameMsMs with range {:?}",
                         pasef.scan_start..pasef.scan_end
                     );
-                    let arrays = FrameToArraysMapper::new(
-                        &frame,
-                        &self.calibration_models,
-                        &entry.frame,
-                    )
-                    .process_3d_slice(pasef.scan_start..pasef.scan_end);
+                    let arrays =
+                        FrameToArraysMapper::new(&frame, &self.calibration_models, &entry.frame)
+                            .process_3d_slice(pasef.scan_start..pasef.scan_end);
                     Some(arrays)
                 } else if let Some(dia_pasef) = entry.dia_window() {
                     log::trace!(
                         "Extracting {index} as DIAFrameMsMsWindow with range {:?}",
                         dia_pasef.scan_start..dia_pasef.scan_end
                     );
-                    let arrays = FrameToArraysMapper::new(
-                        &frame,
-                        &self.calibration_models,
-                        &entry.frame,
-                    )
-                    .process_3d_slice(dia_pasef.scan_start..dia_pasef.scan_end);
+                    let arrays =
+                        FrameToArraysMapper::new(&frame, &self.calibration_models, &entry.frame)
+                            .process_3d_slice(dia_pasef.scan_start..dia_pasef.scan_end);
                     Some(arrays)
                 } else {
                     Some(
-                        FrameToArraysMapper::new(
-                            &frame,
-                            &self.calibration_models,
-                            &entry.frame,
-                        )
-                        .process_3d_slice(..),
+                        FrameToArraysMapper::new(&frame, &self.calibration_models, &entry.frame)
+                            .process_3d_slice(..),
                     )
                 }
             } else {
@@ -676,8 +758,12 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
             if self.export_models_as_params {
                 let (mz_model, im_model) = self.calibration_parameters_for(descr.index);
                 if let Some(a) = arrays.as_mut() {
-                    a.params_of_entry(ArrayType::MZArray).or_default().push(mz_model);
-                    a.params_of_entry(a.ion_mobility_type.clone()).or_default().push(im_model);
+                    a.params_of_entry(ArrayType::MZArray)
+                        .or_default()
+                        .push(mz_model);
+                    a.params_of_entry(a.ion_mobility_type.clone())
+                        .or_default()
+                        .push(im_model);
                 }
             }
             let frame = MultiLayerIonMobilityFrame::new(arrays, None, None, descr);
@@ -943,11 +1029,11 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
 
         let start_time = metadata.get("AcquisitionDateTime").and_then(|s| {
             let s = s.as_str();
-            s.parse().inspect_err(
-                |e| {
+            s.parse()
+                .inspect_err(|e| {
                     log::error!("Expected a dateTime value conforming to ISO 8601 standard: {e}");
-                }
-            ).ok()
+                })
+                .ok()
         });
 
         MassSpectrometryRun::new(run_id, None, Some(0), Some(sf.id.clone()), start_time)
@@ -970,14 +1056,16 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
 
         *self.file_metadata.softwares_mut() = self.build_software_from_metadata(&metadata);
         let ic = self.build_instrument_configuration(&metadata);
-        self.file_metadata.instrument_configurations_mut()
+        self.file_metadata
+            .instrument_configurations_mut()
             .insert(0, ic);
         let sample = self.build_sample(&metadata);
         self.file_metadata.samples_mut().extend(sample);
         let mut run = self.build_ms_run(&metadata, &file_description);
         self.file_metadata.run_description_mut().replace(&mut run);
         *self.file_metadata.file_description_mut() = file_description;
-        self.file_metadata.set_spectrum_count_hint(Some(self.entry_index.len() as u64));
+        self.file_metadata
+            .set_spectrum_count_hint(Some(self.entry_index.len() as u64));
         Ok(())
     }
 }
@@ -1154,12 +1242,13 @@ impl<
             frame_reader: view.frame_reader,
             entry_index: view.entry_index,
             window_group_index: view.window_group_index,
+            prm_group_index: view.prm_group_index,
             index: view.index,
             calibration_models: view.calibration_models,
             offset_index: view.offset_index,
             file_metadata: view.file_metadata,
             detail_level: view.detail_level,
-            run: view.run,
+            acquisition_modes: view.acquisition_modes,
             _c: PhantomData,
             _d: PhantomData,
             export_models_as_params: false,
@@ -1386,7 +1475,6 @@ impl<
         self.calibration_models_mut().mz_enabled = flag;
     }
 
-
     /// Export the calibration models as parameters on the associated arrays and on the top-level [`IonMobilityFrameDescription`], or not.
     pub fn export_models_as_params(&self) -> bool {
         self.frame_reader.export_models_as_params()
@@ -1394,7 +1482,8 @@ impl<
 
     /// Set whether to export the calibration models as parameters on the associated arrays and on the top-level [`IonMobilityFrameDescription`], or not.
     pub fn set_export_models_as_params(&mut self, export_models_as_params: bool) {
-        self.frame_reader.set_export_models_as_params(export_models_as_params);
+        self.frame_reader
+            .set_export_models_as_params(export_models_as_params);
     }
 
     /// The number of spectra available
@@ -1495,9 +1584,9 @@ impl<
 
     /// See [`TDFFrameReaderType::calibration_models_for`]
     pub fn calibration_models_for(
-            &self,
-            index: usize,
-        ) -> (MzCalibrationModel, TimsCalibrationModel) {
+        &self,
+        index: usize,
+    ) -> (MzCalibrationModel, TimsCalibrationModel) {
         self.frame_reader.calibration_models_for(index)
     }
 
@@ -1515,9 +1604,9 @@ pub type TDFSpectrumReader = TDFSpectrumReaderType<
 >;
 
 fn index_to_precursor(
-    index_entry: &IndexExtry,
+    index_entry: &IndexEntry,
     metadata: &Metadata,
-    parent_entry: &IndexExtry,
+    parent_entry: &IndexEntry,
 ) -> Vec<Precursor> {
     if let Some(prec) = index_entry.precursor() {
         let mut ion = SelectedIon {
@@ -1544,8 +1633,7 @@ fn index_to_precursor(
             let iso_width = pasef.isolation_width / 2.0;
             isolation = IsolationWindow::around(pasef.isolation_mz as f32, iso_width as f32);
             *isolation.unit_mut() = Unit::MZ;
-        }
-        if let Some(pasef) = index_entry.dia_window() {
+        } else if let Some(pasef) = index_entry.dia_window() {
             act.energy = pasef.collision_energy;
             act.methods_mut().push(CollisionInducedDissociation);
 
@@ -1574,21 +1662,40 @@ fn index_to_precursor(
         let p = inverse_reduce_ion_mobility_param(im);
         ion.add_param(p);
         let mut act = Activation::default();
-        let mut isolation = IsolationWindow::default();
-        if let Some(pasef) = index_entry.pasef_msms() {
-            act.energy = pasef.collision_energy as f32;
-            act.methods_mut().push(CollisionInducedDissociation);
+        act.energy = dia_window.collision_energy;
+        act.methods_mut().push(CollisionInducedDissociation);
 
-            let iso_width = pasef.isolation_width / 2.0;
-            isolation = IsolationWindow::around(pasef.isolation_mz as f32, iso_width as f32);
-        }
-        if let Some(pasef) = index_entry.dia_window() {
-            act.energy = pasef.collision_energy;
-            act.methods_mut().push(CollisionInducedDissociation);
+        let iso_width = dia_window.isolation_width / 2.0;
+        let isolation = IsolationWindow::around(dia_window.isolation_mz as f32, iso_width as f32);
+        let mut mz_prec = Precursor::default();
+        mz_prec.add_ion(ion);
+        mz_prec.activation = act;
+        mz_prec.isolation_window = isolation;
+        mz_prec.precursor_id = Some(parent_entry.format_native_id());
+        vec![mz_prec]
+    } else if let Some((prm_info, target)) = index_entry.prm_pasef() {
+        let mut ion = SelectedIon {
+            mz: target.monoisotopic_mz,
+            intensity: 0.0,
+            charge: if target.charge != 0 {
+                Some(target.charge)
+            } else {
+                None
+            },
+            ..Default::default()
+        };
 
-            let iso_width = pasef.isolation_width / 2.0;
-            isolation = IsolationWindow::around(pasef.isolation_mz as f32, iso_width as f32);
-        }
+        let im = target.one_over_k0;
+        let p = inverse_reduce_ion_mobility_param(im);
+        ion.add_param(p);
+
+        let mut act = Activation::default();
+        act.energy = prm_info.collision_energy as f32;
+        act.methods_mut().push(CollisionInducedDissociation);
+
+        let iso_width = prm_info.isolation_width / 2.0;
+        let mut isolation = IsolationWindow::around(prm_info.isolation_mz as f32, iso_width as f32);
+        *isolation.unit_mut() = Unit::MZ;
         let mut mz_prec = Precursor::default();
         mz_prec.add_ion(ion);
         mz_prec.activation = act;
@@ -1602,7 +1709,7 @@ fn index_to_precursor(
 
 fn frame_to_description(
     metadata: &Metadata,
-    index_entry: &IndexExtry,
+    index_entry: &IndexEntry,
     frame_slice: Option<Range<u32>>,
 ) -> IonMobilityFrameDescription {
     let mut descr = IonMobilityFrameDescription {
@@ -1652,20 +1759,23 @@ fn frame_to_description(
         let im_low = metadata.im_converter.convert(pasef.scan_start as u32);
         let im_high = metadata.im_converter.convert(pasef.scan_end as u32);
 
-
         descr.add_param(
             MS.const_param(
                 "lowest observed ion mobility",
                 mzdata_param::ValueRef::Float(im_low),
                 1003437,
-                Unit::VoltSecondPerSquareCentimeter).into()
+                Unit::VoltSecondPerSquareCentimeter,
+            )
+            .into(),
         );
         descr.add_param(
             MS.const_param(
                 "highest observed ion mobility",
                 mzdata_param::ValueRef::Float(im_high),
                 1003438,
-                Unit::VoltSecondPerSquareCentimeter).into()
+                Unit::VoltSecondPerSquareCentimeter,
+            )
+            .into(),
         );
 
         if frame_slice.is_none() {
@@ -1682,7 +1792,9 @@ fn frame_to_description(
                 "lowest observed ion mobility",
                 mzdata_param::ValueRef::Float(im_low),
                 1003437,
-                Unit::VoltSecondPerSquareCentimeter).into()
+                Unit::VoltSecondPerSquareCentimeter,
+            )
+            .into(),
         );
 
         descr.add_param(
@@ -1690,7 +1802,9 @@ fn frame_to_description(
                 "highest observed ion mobility",
                 mzdata_param::ValueRef::Float(im_high),
                 1003438,
-                Unit::VoltSecondPerSquareCentimeter).into()
+                Unit::VoltSecondPerSquareCentimeter,
+            )
+            .into(),
         );
 
         scan.add_param(
@@ -1698,6 +1812,35 @@ fn frame_to_description(
                 .name("window group")
                 .value(Value::Int(pasef.window_group as i64))
                 .build(),
+        );
+
+        if frame_slice.is_none() {
+            scan.add_param(inverse_reduce_ion_mobility_param((im_low + im_high) / 2.0));
+        }
+    }
+
+    if let Some((pasef, _target)) = index_entry.prm_pasef() {
+        let im_low = metadata.im_converter.convert(pasef.scan_start as u32);
+        let im_high = metadata.im_converter.convert(pasef.scan_end as u32);
+
+        descr.add_param(
+            MS.const_param(
+                "lowest observed ion mobility",
+                mzdata_param::ValueRef::Float(im_low),
+                1003437,
+                Unit::VoltSecondPerSquareCentimeter,
+            )
+            .into(),
+        );
+
+        descr.add_param(
+            MS.const_param(
+                "highest observed ion mobility",
+                mzdata_param::ValueRef::Float(im_high),
+                1003438,
+                Unit::VoltSecondPerSquareCentimeter,
+            )
+            .into(),
         );
 
         if frame_slice.is_none() {
@@ -1878,8 +2021,22 @@ mod test {
         assert_eq!(s.signal_continuity(), SignalContinuity::Centroid);
         assert_eq!(s.ms_level(), 1);
 
-        assert_eq!(s.raw_arrays().unwrap().params_of(&ArrayType::MZArray).unwrap().len(), 1);
-        assert_eq!(s.raw_arrays().unwrap().params_of(&ArrayType::MeanInverseReducedIonMobilityArray).unwrap().len(), 1);
+        assert_eq!(
+            s.raw_arrays()
+                .unwrap()
+                .params_of(&ArrayType::MZArray)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            s.raw_arrays()
+                .unwrap()
+                .params_of(&ArrayType::MeanInverseReducedIonMobilityArray)
+                .unwrap()
+                .len(),
+            1
+        );
 
         let s = reader.get_frame_by_index(1).unwrap();
         assert!(s.features.is_none());

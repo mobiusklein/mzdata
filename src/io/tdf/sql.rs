@@ -282,7 +282,10 @@ pub struct RawTDFSQLReader {
 #[allow(unused)]
 impl RawTDFSQLReader {
     pub fn new(tdf_path: &Path) -> Result<Self, Error> {
-        let connection = ReentrantMutex::new(Connection::open_with_flags(tdf_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?);
+        let connection = ReentrantMutex::new(Connection::open_with_flags(
+            tdf_path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )?);
         Ok(Self { connection })
     }
 
@@ -408,6 +411,7 @@ pub enum TDFMSnFacet {
     CompoundPasefDDA(Box<[PasefPrecursor]>),
     #[allow(unused)]
     CompoundPasefDIA(Arc<[Arc<SQLDIAFrameMsMsWindow>]>),
+    PRMPasef(Arc<SQLPRMFrameMSMS>, Arc<SQLPRMTarget>),
     #[default]
     None,
 }
@@ -445,6 +449,7 @@ impl TDFMSnFacet {
                 Some((pasef.scan_start, pasef.scan_end))
             }
             Self::PasefDIA(dia) => Some((dia.scan_start, dia.scan_end)),
+            Self::PRMPasef(prm_info, target) => Some((prm_info.scan_start, prm_info.scan_end)),
             Self::None => None,
             Self::CompoundPasefDDA(_) => None,
             Self::CompoundPasefDIA(_) => None,
@@ -475,6 +480,14 @@ impl TDFMSnFacet {
     pub fn dia_window(&self) -> Option<&SQLDIAFrameMsMsWindow> {
         if let Self::PasefDIA(dia) = self {
             Some(dia)
+        } else {
+            None
+        }
+    }
+
+    pub fn prm_pasef(&self) -> Option<(&SQLPRMFrameMSMS, &SQLPRMTarget)> {
+        if let Self::PRMPasef(frame_info, target) = &self {
+            Some((frame_info.as_ref(), target.as_ref()))
         } else {
             None
         }
@@ -707,5 +720,107 @@ impl ChromatographyData {
             }
         }
         Ok(trace)
+    }
+}
+
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct SQLPRMTarget {
+    pub id: usize,
+    pub external_id: Option<String>,
+    pub one_over_k0: f64,
+    pub time: f64,
+    pub monoisotopic_mz: f64,
+    pub charge: i32,
+    pub description: String,
+}
+
+impl SQLPRMTarget {
+    pub fn new(
+        id: usize,
+        external_id: Option<String>,
+        one_over_k0: f64,
+        time: f64,
+        monoisotopic_mz: f64,
+        charge: i32,
+        description: String,
+    ) -> Self {
+        Self {
+            id,
+            external_id,
+            one_over_k0,
+            time,
+            monoisotopic_mz,
+            charge,
+            description,
+        }
+    }
+}
+
+impl FromSQL for SQLPRMTarget {
+    fn from_row(row: &Row<'_>) -> Result<Self, Error> {
+        Ok(Self::new(
+            row.get(0)?,
+            row.get(1)?,
+            row.get(2)?,
+            row.get(3)?,
+            row.get(4)?,
+            row.get(5)?,
+            row.get(6)?,
+        ))
+    }
+
+    fn get_sql() -> String {
+        "SELECT Id, ExternalId, OneOverK0, Time, MonoisotopicMz, Charge, Description FROM PrmTargets;".into()
+    }
+}
+
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct SQLPRMFrameMSMS {
+    pub frame: usize,
+    pub scan_start: usize,
+    pub scan_end: usize,
+    pub isolation_mz: f64,
+    pub isolation_width: f64,
+    pub collision_energy: f64,
+    pub target_id: usize,
+}
+
+impl FromSQL for SQLPRMFrameMSMS {
+    fn from_row(row: &Row<'_>) -> Result<Self, Error> {
+        Ok(Self::new(
+            row.get(0)?,
+            row.get(1)?,
+            row.get(2)?,
+            row.get(3)?,
+            row.get(4)?,
+            row.get(5)?,
+            row.get(6)?,
+        ))
+    }
+
+    fn get_sql() -> String {
+        "SELECT Frame, ScanNumBegin, ScanNumEnd, IsolationMz, IsolationWidth, CollisionEnergy, Target FROM PrmFrameMsMsInfo".into()
+    }
+}
+
+impl SQLPRMFrameMSMS {
+    pub fn new(
+        frame: usize,
+        scan_start: usize,
+        scan_end: usize,
+        isolation_mz: f64,
+        isolation_width: f64,
+        collision_energy: f64,
+        target_id: usize,
+    ) -> Self {
+        Self {
+            frame,
+            scan_start,
+            scan_end,
+            isolation_mz,
+            isolation_width,
+            collision_energy,
+            target_id,
+        }
     }
 }

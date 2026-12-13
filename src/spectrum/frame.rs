@@ -101,6 +101,7 @@ mod test {
             ChargedFeature<Mass, IonMobility>,
         > = Generic3DIonMobilityFrameSource::new(reader);
 
+        #[allow(unused_mut)]
         let mut frame = wrapper.get_frame_by_id("merged=42926 frame=9728 scanStart=1 scanEnd=705").unwrap();
         assert_eq!(frame.ms_level(), 1);
         assert_eq!(frame.polarity(), ScanPolarity::Positive);
