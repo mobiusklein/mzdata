@@ -1,4 +1,4 @@
-use std::{convert::TryInto, mem};
+use std::{convert::TryInto, marker::PhantomData, mem};
 
 use mzpeaks::{
     CentroidLike, CentroidPeak, CoordinateLike, DeconvolutedPeak, DeconvolutedPeakSet, IonMobility,
@@ -1006,7 +1006,325 @@ impl BuildFromArrayMap3D for ChargedFeature<Mass, IonMobility> {
     }
 }
 
-// Ion mobility-aware peaks
+/// A type-level description of a particular kind of ion mobility measurement.
+///
+/// Implementors are zero-sized marker types that pair an ion mobility [`ArrayType`]
+/// with the [`Unit`] that array's values are expressed in. They carry no data and are
+/// used as the `U` parameter of [`IonMobilityUnitPeak`] to select which array term
+/// and unit are written when a collection of peaks is converted into a [`BinaryArrayMap`].
+///
+/// # Provided implementations
+///
+/// | Type | [`ION_MOBILITY_ARRAY_TYPE`](IonMobilityUnits::ION_MOBILITY_ARRAY_TYPE) | [`ION_MOBILITY_UNIT`](IonMobilityUnits::ION_MOBILITY_UNIT) |
+/// |---|---|---|
+/// | [`DriftTimeUnits`] | [`ArrayType::MeanDriftTimeArray`] | [`Unit::Millisecond`] |
+/// | [`InverseKUnits`] | [`ArrayType::MeanInverseReducedIonMobilityArray`] | [`Unit::VoltSecondPerSquareCentimeter`] |
+///
+/// # Implementing your own marker
+///
+/// [`IonMobilityUnitPeak`] derives [`Debug`], [`Default`], and [`Clone`], so it only
+/// implements those traits when the marker type does too. A custom marker should derive
+/// them, along with any other trait the wrapped peak is expected to have:
+///
+/// ```rust,ignore
+/// #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+/// pub struct MyIonMobilityUnits();
+///
+/// impl IonMobilityUnits for MyIonMobilityUnits {
+///     const ION_MOBILITY_UNIT: Unit = Unit::Millisecond;
+///     const ION_MOBILITY_ARRAY_TYPE: ArrayType = ArrayType::MeanDriftTimeArray;
+/// }
+/// ```
+pub trait IonMobilityUnits {
+    /// The unit the ion mobility array's values are expressed in.
+    const ION_MOBILITY_UNIT: Unit;
+    /// The ion mobility array term to store the ion mobility values under.
+    const ION_MOBILITY_ARRAY_TYPE: ArrayType;
+}
+
+/// An [`IonMobilityUnits`] marker for drift time ion mobility, stored as a
+/// [`ArrayType::MeanDriftTimeArray`] in [`Unit::Millisecond`].
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct DriftTimeUnits();
+
+impl IonMobilityUnits for DriftTimeUnits {
+    const ION_MOBILITY_UNIT: Unit = Unit::Millisecond;
+    const ION_MOBILITY_ARRAY_TYPE: ArrayType = ArrayType::MeanDriftTimeArray;
+}
+
+/// An [`IonMobilityUnits`] marker for inverse reduced ion mobility ($1/K_0$), stored as a
+/// [`ArrayType::MeanInverseReducedIonMobilityArray`] in [`Unit::VoltSecondPerSquareCentimeter`].
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct InverseKUnits();
+
+impl IonMobilityUnits for InverseKUnits {
+    const ION_MOBILITY_UNIT: Unit = Unit::VoltSecondPerSquareCentimeter;
+    const ION_MOBILITY_ARRAY_TYPE: ArrayType = ArrayType::MeanInverseReducedIonMobilityArray;
+}
+
+/// A peak type `T` tagged with a specific kind of ion mobility measurement `U`.
+///
+/// Generic ion mobility-aware peak types do not know what kind of ion mobility they
+/// hold, so when they are converted into a [`BinaryArrayMap`] they cannot pick the
+/// correct ion mobility array term or unit. This wrapper attaches that information at
+/// the type level through an [`IonMobilityUnits`] marker `U`, without changing the
+/// peak's in-memory representation. It is `#[repr(transparent)]` over `T`, and the
+/// `U` parameter is held in a zero-sized [`PhantomData`].
+///
+/// # Trait support comes from `T`
+///
+/// The wrapper adds no peak behavior of its own. Every peak trait it implements is
+/// forwarded to the wrapped `T`, and is only available when `T` implements it too:
+///
+/// - [`CoordinateLike<MZ>`], [`CoordinateLikeMut<MZ>`], and [`IndexedCoordinate<MZ>`]
+/// - [`CoordinateLike<IonMobility>`] and [`CoordinateLikeMut<IonMobility>`]
+/// - [`IntensityMeasurement`] and [`IntensityMeasurementMut`]
+/// - [`KnownCharge`] and [`KnownChargeMut`]
+/// - [`PartialEq`] and [`PartialOrd`]
+/// - [`BuildArrayMapFrom`], which also requires `T: CoordinateLike<MZ> + CoordinateLike<IonMobility>`
+///   and `U: IonMobilityUnits`
+/// - [`BuildFromArrayMap`]
+///
+/// In particular, `T` must implement [`BuildArrayMapFrom`] and [`BuildFromArrayMap`]
+/// for the wrapper to be converted to and from a [`BinaryArrayMap`]. The wrapper reuses
+/// `T`'s conversions rather than replacing them.
+///
+/// # What the wrapper enforces
+///
+/// When converting peaks into a [`BinaryArrayMap`] with [`BuildArrayMapFrom::as_arrays`],
+/// the arrays are first built by `T`, then the ion mobility array is made to match `U`:
+///
+/// - If `T` already produced an array named [`U::ION_MOBILITY_ARRAY_TYPE`](IonMobilityUnits::ION_MOBILITY_ARRAY_TYPE),
+///   its unit is set to [`U::ION_MOBILITY_UNIT`](IonMobilityUnits::ION_MOBILITY_UNIT).
+/// - Otherwise, the first array for which [`ArrayType::is_ion_mobility`] is true is
+///   renamed to `U::ION_MOBILITY_ARRAY_TYPE` and its unit is set to `U::ION_MOBILITY_UNIT`.
+///
+/// [`BuildArrayMapFrom::arrays_included`] likewise reports `U::ION_MOBILITY_ARRAY_TYPE`
+/// in place of the ion mobility array `T` reports.
+///
+/// This only relabels the array. The stored values are not converted between units,
+/// so the ion mobility values held by `T` must already be in `U::ION_MOBILITY_UNIT`.
+///
+/// When reading peaks from a [`BinaryArrayMap`] with [`BuildFromArrayMap::try_from_arrays`],
+/// the map is checked before `T` is asked to decode it:
+///
+/// - It must contain an array named `U::ION_MOBILITY_ARRAY_TYPE`, otherwise
+///   [`ArrayRetrievalError::NotFound`] is returned.
+/// - That array's unit must be `U::ION_MOBILITY_UNIT` or [`Unit::Unknown`], otherwise
+///   [`ArrayRetrievalError::UnitMismatch`] is returned. An unknown unit is accepted
+///   because the array term already implies the unit.
+///
+/// The decoding itself is then delegated entirely to `T`.
+///
+/// # Provided specializations
+///
+/// | Alias | `T` | `U` |
+/// |---|---|---|
+/// | [`DriftTimeCentroidPeak`] | [`IonMobilityAwareCentroidPeak`] | [`DriftTimeUnits`] |
+/// | [`InverseReducedIonMobilityCentroidPeak`] | [`IonMobilityAwareCentroidPeak`] | [`InverseKUnits`] |
+/// | [`DriftTimeDeconvolutedCentroidPeak`] | [`IonMobilityAwareDeconvolutedPeak`] | [`DriftTimeUnits`] |
+/// | [`InverseReducedIonMobilityDeconvolutedCentroidPeak`] | [`IonMobilityAwareDeconvolutedPeak`] | [`InverseKUnits`] |
+///
+/// A wrapper can be made from a `T` with [`From`]:
+///
+/// ```rust,ignore
+/// let peak: DriftTimeCentroidPeak = IonMobilityAwareCentroidPeak::default().into();
+/// ```
+#[derive(Debug, Default, Clone)]
+#[repr(transparent)]
+pub struct IonMobilityUnitPeak<T, U>(T, PhantomData<U>);
+
+impl<T: PartialOrd, U> PartialOrd for IonMobilityUnitPeak<T, U> {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        self.0.partial_cmp(&other.0)
+    }
+}
+
+impl<T: PartialEq, U> PartialEq for IonMobilityUnitPeak<T, U> {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+
+impl<T, U> From<T> for IonMobilityUnitPeak<T, U> {
+    fn from(value: T) -> Self {
+        Self(value, PhantomData)
+    }
+}
+
+
+impl<T, U> CoordinateLikeMut<MZ> for IonMobilityUnitPeak<T, U>
+where
+    T: CoordinateLikeMut<MZ>,
+{
+    fn coordinate_mut(&mut self) -> &mut f64 {
+        <T as CoordinateLikeMut<MZ>>::coordinate_mut(&mut self.0)
+    }
+}
+
+impl<T, U> CoordinateLikeMut<IonMobility> for IonMobilityUnitPeak<T, U>
+where
+    T: CoordinateLikeMut<IonMobility>,
+{
+    fn coordinate_mut(&mut self) -> &mut f64 {
+        <T as CoordinateLikeMut<IonMobility>>::coordinate_mut(&mut self.0)
+    }
+}
+
+impl<T, U> IntensityMeasurementMut for IonMobilityUnitPeak<T, U>
+where
+    T: IntensityMeasurementMut,
+{
+    fn intensity_mut(&mut self) -> &mut f32 {
+        <T as IntensityMeasurementMut>::intensity_mut(&mut self.0)
+    }
+}
+
+impl<T, U> IntensityMeasurement for IonMobilityUnitPeak<T, U>
+where
+    T: IntensityMeasurement,
+{
+    fn intensity(&self) -> f32 {
+        <T as IntensityMeasurement>::intensity(&self.0)
+    }
+}
+
+impl<T, U> IndexedCoordinate<MZ> for IonMobilityUnitPeak<T, U>
+where
+    T: IndexedCoordinate<MZ>,
+{
+    fn get_index(&self) -> mzpeaks::IndexType {
+        <T as IndexedCoordinate<MZ>>::get_index(&self.0)
+    }
+
+    fn set_index(&mut self, index: mzpeaks::IndexType) {
+        <T as IndexedCoordinate<MZ>>::set_index(&mut self.0, index)
+    }
+}
+
+impl<T, U> CoordinateLike<IonMobility> for IonMobilityUnitPeak<T, U>
+where
+    T: CoordinateLike<IonMobility>,
+{
+    fn coordinate(&self) -> f64 {
+        <T as CoordinateLike<IonMobility>>::coordinate(&self.0)
+    }
+}
+
+impl<T, U> CoordinateLike<MZ> for IonMobilityUnitPeak<T, U>
+where
+    T: CoordinateLike<MZ>,
+{
+    fn coordinate(&self) -> f64 {
+        <T as CoordinateLike<MZ>>::coordinate(&self.0)
+    }
+}
+
+impl<T, U> KnownCharge for IonMobilityUnitPeak<T, U> where T: KnownCharge {
+    fn charge(&self) -> i32 {
+        self.0.charge()
+    }
+}
+
+impl<T, U> KnownChargeMut for IonMobilityUnitPeak<T, U> where T: KnownChargeMut {
+    fn charge_mut(&mut self) -> &mut i32 {
+        self.0.charge_mut()
+    }
+}
+
+impl<T, U> BuildArrayMapFrom for IonMobilityUnitPeak<T, U>
+where
+    T: BuildArrayMapFrom + CoordinateLike<MZ> + CoordinateLike<IonMobility>,
+    U: IonMobilityUnits
+{
+    fn as_arrays(source: &[Self]) -> BinaryArrayMap {
+        let those = unsafe { core::mem::transmute::<&[Self], &[T]>(source) };
+        let mut arrays = T::as_arrays(those);
+        if arrays.has_array(&U::ION_MOBILITY_ARRAY_TYPE) {
+            let arr = arrays.get_mut(&U::ION_MOBILITY_ARRAY_TYPE).unwrap();
+            arr.unit = U::ION_MOBILITY_UNIT;
+            return arrays;
+        }
+        if let Some(key) = arrays.keys().find(|a| a.is_ion_mobility()).cloned() {
+            let mut arr = arrays.remove(&key).unwrap();
+            arr.name = U::ION_MOBILITY_ARRAY_TYPE;
+            arr.unit = U::ION_MOBILITY_UNIT;
+            arrays.add(arr);
+        }
+        arrays
+    }
+
+    fn arrays_included(&self) -> Option<Vec<ArrayType>> {
+        self.0.arrays_included().map(|mut v| {
+            let mut tmp = U::ION_MOBILITY_ARRAY_TYPE;
+            for k in v.iter_mut() {
+                if k.is_ion_mobility() {
+                    core::mem::swap(k, &mut tmp);
+                }
+            }
+            v
+        })
+    }
+}
+
+impl<T, U> BuildFromArrayMap for IonMobilityUnitPeak<T, U>
+where
+    T: BuildFromArrayMap,
+    U: IonMobilityUnits,
+{
+    /// Checks that `arrays` holds a [`U::ION_MOBILITY_ARRAY_TYPE`](IonMobilityUnits::ION_MOBILITY_ARRAY_TYPE)
+    /// array whose unit is [`U::ION_MOBILITY_UNIT`](IonMobilityUnits::ION_MOBILITY_UNIT) or
+    /// [`Unit::Unknown`], then delegates to `T`.
+    ///
+    /// # Errors
+    /// - [`ArrayRetrievalError::NotFound`] if the ion mobility array is missing.
+    /// - [`ArrayRetrievalError::UnitMismatch`] if the ion mobility array has a different known unit.
+    /// - Any error produced by `T`'s conversion.
+    fn try_from_arrays(arrays: &BinaryArrayMap) -> Result<Vec<Self>, ArrayRetrievalError> {
+        let im_array = arrays
+            .get(&U::ION_MOBILITY_ARRAY_TYPE)
+            .ok_or(ArrayRetrievalError::NotFound(U::ION_MOBILITY_ARRAY_TYPE))?;
+        if im_array.unit != U::ION_MOBILITY_UNIT && im_array.unit != Unit::Unknown {
+            return Err(ArrayRetrievalError::UnitMismatch(
+                U::ION_MOBILITY_ARRAY_TYPE,
+                U::ION_MOBILITY_UNIT,
+                im_array.unit,
+            ));
+        }
+        let peaks = T::try_from_arrays(arrays)?;
+        let mut peaks = core::mem::ManuallyDrop::new(peaks);
+        let (ptr, len, cap) = (peaks.as_mut_ptr(), peaks.len(), peaks.capacity());
+        // SAFETY: IonMobilityUnitPeak<T, U> is repr(transparent) over T, so the pointer cast is sound
+        Ok(unsafe { Vec::from_raw_parts(ptr.cast::<Self>(), len, cap) })
+    }
+}
+
+/// An [`IonMobilityAwareCentroidPeak`] whose ion mobility is drift time, written as a
+/// [`ArrayType::MeanDriftTimeArray`] in [`Unit::Millisecond`].
+///
+/// See [`IonMobilityUnitPeak`] for how the ion mobility array is labeled.
+pub type DriftTimeCentroidPeak = IonMobilityUnitPeak<IonMobilityAwareCentroidPeak, DriftTimeUnits>;
+
+/// An [`IonMobilityAwareCentroidPeak`] whose ion mobility is inverse reduced ion mobility
+/// ($1/K_0$), written as a [`ArrayType::MeanInverseReducedIonMobilityArray`] in
+/// [`Unit::VoltSecondPerSquareCentimeter`].
+///
+/// See [`IonMobilityUnitPeak`] for how the ion mobility array is labeled.
+pub type InverseReducedIonMobilityCentroidPeak = IonMobilityUnitPeak<IonMobilityAwareCentroidPeak, InverseKUnits>;
+
+/// An [`IonMobilityAwareDeconvolutedPeak`] whose ion mobility is drift time, written as a
+/// [`ArrayType::MeanDriftTimeArray`] in [`Unit::Millisecond`].
+///
+/// See [`IonMobilityUnitPeak`] for how the ion mobility array is labeled.
+pub type DriftTimeDeconvolutedCentroidPeak = IonMobilityUnitPeak<IonMobilityAwareDeconvolutedPeak, DriftTimeUnits>;
+
+/// An [`IonMobilityAwareDeconvolutedPeak`] whose ion mobility is inverse reduced ion mobility
+/// ($1/K_0$), written as a [`ArrayType::MeanInverseReducedIonMobilityArray`] in
+/// [`Unit::VoltSecondPerSquareCentimeter`].
+///
+/// See [`IonMobilityUnitPeak`] for how the ion mobility array is labeled.
+pub type InverseReducedIonMobilityDeconvolutedCentroidPeak = IonMobilityUnitPeak<IonMobilityAwareDeconvolutedPeak, InverseKUnits>;
+
 
 /// TODO
 impl BuildArrayMapFrom for IonMobilityAwareCentroidPeak {
@@ -2094,5 +2412,77 @@ mod tests {
             assert_eq!(p.intensity, e.intensity);
             assert_eq!(p.signal_to_noise, 0.0);
         }
+    }
+
+    // IonMobilityUnitPeak
+
+    fn drift_time_centroids() -> Vec<DriftTimeCentroidPeak> {
+        [(100.5, 300.0, 12.5), (200.25, 1200.0, 14.0), (350.125, 50.0, 20.75)]
+            .into_iter()
+            .enumerate()
+            .map(|(i, (mz, intensity, ion_mobility))| {
+                IonMobilityAwareCentroidPeak {
+                    mz,
+                    intensity,
+                    index: i as u32,
+                    ion_mobility,
+                }
+                .into()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn test_ion_mobility_unit_peak_roundtrip() {
+        let peaks = drift_time_centroids();
+        let arrays = DriftTimeCentroidPeak::as_arrays(&peaks);
+
+        let im_array = arrays.get(&ArrayType::MeanDriftTimeArray).unwrap();
+        assert_eq!(im_array.unit, Unit::Millisecond);
+
+        let roundtripped = DriftTimeCentroidPeak::try_from_arrays(&arrays).unwrap();
+        assert_eq!(roundtripped.len(), peaks.len());
+        for (p, e) in roundtripped.iter().zip(peaks.iter()) {
+            assert_eq!(p.0.mz, e.0.mz);
+            assert_eq!(p.0.intensity, e.0.intensity);
+            assert_eq!(p.0.ion_mobility, e.0.ion_mobility);
+        }
+    }
+
+    #[test]
+    fn test_ion_mobility_unit_peak_wrong_array_type() {
+        let arrays = DriftTimeCentroidPeak::as_arrays(&drift_time_centroids());
+
+        assert_eq!(
+            InverseReducedIonMobilityCentroidPeak::try_from_arrays(&arrays),
+            Err(ArrayRetrievalError::NotFound(
+                ArrayType::MeanInverseReducedIonMobilityArray
+            ))
+        );
+    }
+
+    #[test]
+    fn test_ion_mobility_unit_peak_wrong_unit() {
+        let mut arrays = DriftTimeCentroidPeak::as_arrays(&drift_time_centroids());
+        arrays.get_mut(&ArrayType::MeanDriftTimeArray).unwrap().unit = Unit::Second;
+
+        assert_eq!(
+            DriftTimeCentroidPeak::try_from_arrays(&arrays),
+            Err(ArrayRetrievalError::UnitMismatch(
+                ArrayType::MeanDriftTimeArray,
+                Unit::Millisecond,
+                Unit::Second,
+            ))
+        );
+    }
+
+    #[test]
+    fn test_ion_mobility_unit_peak_unknown_unit_accepted() {
+        let peaks = drift_time_centroids();
+        let mut arrays = DriftTimeCentroidPeak::as_arrays(&peaks);
+        arrays.get_mut(&ArrayType::MeanDriftTimeArray).unwrap().unit = Unit::Unknown;
+
+        let decoded = DriftTimeCentroidPeak::try_from_arrays(&arrays).unwrap();
+        assert_eq!(decoded.len(), peaks.len());
     }
 }

@@ -39,7 +39,7 @@ use super::encodings::{
 /// other operation, so repeated method calls may incur excessive overhead. If this is happening,
 /// please use [`DataArray::decode_and_store`] to store the decoded representation explicitly.
 ///
-/// Normally, [`SpectrumSource`](crate::io::SpectrumSource)-implementing file readers will eagerly decode all arrays
+/// Normally, file readers will eagerly decode all arrays
 /// as soon as they are ready. If they are operating in lazy mode, the buffers will need to be decoded
 /// explicitly, again using [`DataArray::decode_and_store`] or operations should make as much use of the
 /// copied arrays as possible instead.
@@ -940,12 +940,14 @@ impl<'transient, 'lifespan: 'transient> DataArray {
         self.data.len()
     }
 
-    /// Get the identifier referencing a [`DataProcessing`](crate::meta::DataProcessing)
+    /// Get the identifier referencing a data processing method that was used to transform this array
+    /// from its original state.
     pub fn data_processing_reference(&self) -> Option<&str> {
         self.data_processing_reference.as_deref()
     }
 
-    /// Set the identifier referencing a [`DataProcessing`](crate::meta::DataProcessing)
+    /// Set the identifier referencing a data processing method that was used to transform this array
+    /// from its original state.
     pub fn set_data_processing_reference(&mut self, data_processing_reference: Option<Box<str>>) {
         self.data_processing_reference = data_processing_reference;
     }

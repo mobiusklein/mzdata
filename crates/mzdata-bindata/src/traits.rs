@@ -10,7 +10,7 @@ use mzdata_param::Unit;
 use super::encodings::{ArrayRetrievalError, BinaryDataArrayType, Bytes};
 use super::ArrayType;
 
-/// A byte array that may be encoded and compressed as [`BinaryCompressionType`], or unpacked in
+/// A byte array that may be encoded and compressed as [`BinaryCompressionType`](crate::BinaryCompressionType), or unpacked in
 /// memory and re-interpreted as native types appropriate to [`BinaryDataArrayType`].
 ///
 /// The raw bytes must be made available through the [`ByteArrayView::view`] method,

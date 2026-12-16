@@ -769,9 +769,9 @@ fn search_near(values: &[f64], query: f64, error_tolerance: Tolerance) -> Option
 /// other [`DataArray`] that co-occur at the same ion mobility coordinate.
 ///
 /// Because [`BinaryArrayMap3D`] spreads [`DataArray`] over multiple ion mobility
-/// bins, it cannot share a single [`ParamList`] for each of the dimensions. Instead,
-/// all split [`ArrayType`] have their [`ParamList`] moved to separate storage accessed
-/// using [`params_of`] and its siblins. These [`ParamList`] will be propagated by [`Self::stack`]
+/// bins, it cannot share a single [`ParamList`](mzdata_param::ParamList) for each of the dimensions. Instead,
+/// all split [`ArrayType`] have their [`ParamList`](mzdata_param::ParamList) moved to separate storage accessed
+/// using [`Self::params_of`] and its siblins. These [`ParamList`](mzdata_param::ParamList) will be propagated by [`Self::stack`]
 /// and [`BinaryArrayMap3D::unstack`] as appropriate.
 #[derive(Debug, Default, Clone)]
 #[cfg_attr(feature = "serde", serde_with::serde_as)]

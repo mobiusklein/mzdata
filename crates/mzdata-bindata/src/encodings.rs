@@ -1706,6 +1706,10 @@ pub enum ArrayRetrievalError {
     DataTypeSizeMismatch,
     #[error("The content was not properly Base64 encoded")]
     MalformedBase64Encoding,
+    /// The array was found, but its unit did not match the unit required. Holds the
+    /// array type, the expected unit, and the unit found, in that order.
+    #[error("Array type {0:?} has unit {2:?}, expected {1:?}")]
+    UnitMismatch(ArrayType, Unit, Unit),
 }
 
 impl From<bytemuck::PodCastError> for ArrayRetrievalError {
@@ -1732,6 +1736,9 @@ impl From<ArrayRetrievalError> for io::Error {
                 io::Error::new(io::ErrorKind::InvalidData, value)
             },
             ArrayRetrievalError::MalformedBase64Encoding => {
+                io::Error::new(io::ErrorKind::InvalidData, value)
+            }
+            ArrayRetrievalError::UnitMismatch(..) => {
                 io::Error::new(io::ErrorKind::InvalidData, value)
             }
         }

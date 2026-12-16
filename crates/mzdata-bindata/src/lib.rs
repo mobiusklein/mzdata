@@ -82,5 +82,18 @@ pub use traits::{ByteArrayView, ByteArrayViewMut};
 
 pub use conversion::{
     ArraysAvailable, BuildArrayMap3DFrom, BuildArrayMapFrom, BuildFromArrayMap, BuildFromArrayMap3D,
-    feature_identifier_count, ArraySpecification, feature_identifier_array
+    feature_identifier_count, ArraySpecification, feature_identifier_array,
 };
+
+pub mod conversion_helpers {
+    pub use super::conversion::{
+        IonMobilityUnitPeak,
+        IonMobilityUnits,
+        DriftTimeUnits,
+        InverseKUnits,
+        DriftTimeCentroidPeak,
+        DriftTimeDeconvolutedCentroidPeak,
+        InverseReducedIonMobilityCentroidPeak,
+        InverseReducedIonMobilityDeconvolutedCentroidPeak,
+    };
+}
