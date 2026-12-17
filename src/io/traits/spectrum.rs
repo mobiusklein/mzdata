@@ -350,8 +350,8 @@ where
 /// A trait defining some helper methods to make efficient use of indices
 /// automatic when opening a file from a path-like object.
 pub trait MZFileReader<
-    C: CentroidLike,
-    D: DeconvolutedCentroidLike,
+    C: CentroidLike = CentroidPeak,
+    D: DeconvolutedCentroidLike = DeconvolutedPeak,
     S: SpectrumLike<C, D> = MultiLayerSpectrum<C, D>,
 >: SpectrumSource<C, D, S> + Sized
 {
