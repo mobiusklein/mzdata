@@ -1152,6 +1152,11 @@ impl<T, U> From<T> for IonMobilityUnitPeak<T, U> {
     }
 }
 
+impl<T, U> From<IonMobilityUnitPeak<T, U>> for CentroidPeak where T: IndexedCoordinate<MZ> + IntensityMeasurement {
+    fn from(value: IonMobilityUnitPeak<T, U>) -> Self {
+        value.as_centroid()
+    }
+}
 
 impl<T, U> CoordinateLikeMut<MZ> for IonMobilityUnitPeak<T, U>
 where
@@ -1159,6 +1164,15 @@ where
 {
     fn coordinate_mut(&mut self) -> &mut f64 {
         <T as CoordinateLikeMut<MZ>>::coordinate_mut(&mut self.0)
+    }
+}
+
+impl<T, U> CoordinateLikeMut<Mass> for IonMobilityUnitPeak<T, U>
+where
+    T: CoordinateLikeMut<Mass>,
+{
+    fn coordinate_mut(&mut self) -> &mut f64 {
+        <T as CoordinateLikeMut<Mass>>::coordinate_mut(&mut self.0)
     }
 }
 
@@ -1202,6 +1216,20 @@ where
     }
 }
 
+impl<T, U> IndexedCoordinate<Mass> for IonMobilityUnitPeak<T, U>
+where
+    T: IndexedCoordinate<Mass>,
+{
+    fn get_index(&self) -> mzpeaks::IndexType {
+        <T as IndexedCoordinate<Mass>>::get_index(&self.0)
+    }
+
+    fn set_index(&mut self, index: mzpeaks::IndexType) {
+        <T as IndexedCoordinate<Mass>>::set_index(&mut self.0, index)
+    }
+}
+
+
 impl<T, U> CoordinateLike<IonMobility> for IonMobilityUnitPeak<T, U>
 where
     T: CoordinateLike<IonMobility>,
@@ -1217,6 +1245,15 @@ where
 {
     fn coordinate(&self) -> f64 {
         <T as CoordinateLike<MZ>>::coordinate(&self.0)
+    }
+}
+
+impl<T, U> CoordinateLike<Mass> for IonMobilityUnitPeak<T, U>
+where
+    T: CoordinateLike<Mass>,
+{
+    fn coordinate(&self) -> f64 {
+        <T as CoordinateLike<Mass>>::coordinate(&self.0)
     }
 }
 

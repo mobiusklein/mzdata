@@ -3,8 +3,10 @@ use std::{
     sync::Arc,
 };
 
+use mzdata_bindata::conversion_helpers::{InverseReducedIonMobilityCentroidPeak, InverseReducedIonMobilityDeconvolutedCentroidPeak};
 use mzdata_meta::FileMetadataConfig;
 use mzdata_param::ControlledVocabulary::MS;
+use mzpeaks::peak::IonMobilityAwareCentroidPeak;
 
 #[allow(unused)]
 use crate::io::checksum_file;
@@ -21,7 +23,7 @@ use crate::{
     },
     mzpeaks::{
         feature::{ChargedFeature, Feature},
-        CentroidPeak, DeconvolutedPeak, IonMobility, Mass, MZ,
+        IonMobility, Mass, MZ,
     },
     params::{ControlledVocabulary, Unit, Value},
     prelude::*,
@@ -349,7 +351,7 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
 
     /// Consume this reader, wrapping it in a [`TDFSpectrumReaderType`] with the default
     /// peak merging tolerance.
-    pub fn into_spectrum_reader<CP: CentroidLike, DP: DeconvolutedCentroidLike>(
+    pub fn into_spectrum_reader<CP: CentroidLike + BuildFromArrayMap, DP: DeconvolutedCentroidLike >(
         self,
     ) -> TDFSpectrumReaderType<C, D, CP, DP> {
         self.into_spectrum_reader_with_peak_merging_tolerance(PEAK_MERGE_TOLERANCE, false)
@@ -358,8 +360,8 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
     /// Consume this reader, wrapping it in a [`TDFSpectrumReaderType`] with the
     /// specified peak merging error tolerance.
     pub fn into_spectrum_reader_with_peak_merging_tolerance<
-        CP: CentroidLike,
-        DP: DeconvolutedCentroidLike,
+        CP: CentroidLike + BuildFromArrayMap,
+        DP: DeconvolutedCentroidLike ,
     >(
         self,
         peak_merging_tolerance: Tolerance,
@@ -667,7 +669,7 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
         best_match
     }
 
-    fn frame_to_spectrum<CP: CentroidLike + From<CentroidPeak>, DP: DeconvolutedCentroidLike>(
+    fn frame_to_spectrum<CP: CentroidLike  + BuildFromArrayMap, DP: DeconvolutedCentroidLike >(
         &self,
         frame: MultiLayerIonMobilityFrame<C, D>,
         error_tolerance: Tolerance,
@@ -690,6 +692,9 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
                         &self.metadata,
                         error_tolerance,
                     )
+                    .inspect_err(|e| {
+                        log::error!("Encountered error while consolidating IM-MS peaks from frame {}: {e}", descr.id)
+                    })
                     .ok()
                 } else {
                     None
@@ -1202,12 +1207,30 @@ pub type TDFFrameReader =
 /// It can sum over ion mobility spectra, consolidating features into peaks. Enable this
 /// behavior by [`Self::set_consolidate_peaks`] `true`. The granularity of the merging
 /// in the m/z dimension is controlled by [`Self::peak_merging_tolerance`].
+///
+/// ### Centroid Peak Type `CP`
+///
+/// When [`Self::will_consolidate_peaks`] is `true`, ion mobility centroiding is done on top
+/// of the on-instrument m/z centroiding, collapsing the ion mobility profiles to m/z-IM-intensity
+/// points. These centroids are then used to populate the [`MultiLayerSpectrum::peaks`] peak list,
+/// which otherwise is `None`.
+///
+/// The peak type `CP` must implement [`BuildFromArrayMap`], which lets them dynamically
+/// convert from the arrays created by [`InverseReducedIonMobilityCentroidPeak`] when collapsing peaks.
+/// `CP` is free to vary so long as they can be built from only:
+///  - [`ArrayType::MZArray`]
+///  - [`ArrayType::IntensityArray`]
+///  - [`ArrayType::MeanInverseReducedIonMobilityArray`]
+///
+/// The peak may ignore the ion mobility array if the caller doesn't need it, but that will
+/// lead to a loss of information. Naturally, the default value of `CP` is [`InverseReducedIonMobilityCentroidPeak`]
+/// itself.
 #[derive(Debug)]
 pub struct TDFSpectrumReaderType<
     C: FeatureLike<MZ, IonMobility> = Feature<MZ, IonMobility>,
     D: FeatureLike<Mass, IonMobility> + KnownCharge = ChargedFeature<Mass, IonMobility>,
-    CP: CentroidLike = CentroidPeak,
-    DP: DeconvolutedCentroidLike = DeconvolutedPeak,
+    CP: CentroidLike + BuildFromArrayMap = InverseReducedIonMobilityCentroidPeak,
+    DP: DeconvolutedCentroidLike  = InverseReducedIonMobilityDeconvolutedCentroidPeak,
 > {
     frame_reader: TDFFrameReaderType<C, D>,
     peak_merging_tolerance: Tolerance,
@@ -1219,8 +1242,8 @@ pub struct TDFSpectrumReaderType<
 impl<
         C: FeatureLike<MZ, IonMobility>,
         D: FeatureLike<Mass, IonMobility> + KnownCharge,
-        CP: CentroidLike + From<CentroidPeak>,
-        DP: DeconvolutedCentroidLike + From<DeconvolutedPeak>,
+        CP: CentroidLike + BuildFromArrayMap,
+        DP: DeconvolutedCentroidLike ,
     > IntoIonMobilityFrameSource<CP, DP> for TDFSpectrumReaderType<C, D, CP, DP>
 {
     type IonMobilityFrameSource<
@@ -1259,8 +1282,8 @@ impl<
 impl<
         C: FeatureLike<MZ, IonMobility>,
         D: FeatureLike<Mass, IonMobility> + KnownCharge,
-        CP: CentroidLike + From<CentroidPeak>,
-        DP: DeconvolutedCentroidLike,
+        CP: CentroidLike + BuildFromArrayMap,
+        DP: DeconvolutedCentroidLike ,
     > RandomAccessSpectrumIterator<CP, DP, MultiLayerSpectrum<CP, DP>>
     for TDFSpectrumReaderType<C, D, CP, DP>
 {
@@ -1289,8 +1312,8 @@ impl<
 impl<
         C: FeatureLike<MZ, IonMobility>,
         D: FeatureLike<Mass, IonMobility> + KnownCharge,
-        CP: CentroidLike + From<CentroidPeak>,
-        DP: DeconvolutedCentroidLike,
+        CP: CentroidLike + BuildFromArrayMap,
+        DP: DeconvolutedCentroidLike ,
     > SpectrumSource<CP, DP> for TDFSpectrumReaderType<C, D, CP, DP>
 {
     fn reset(&mut self) {
@@ -1347,8 +1370,8 @@ impl<
 impl<
         C: FeatureLike<MZ, IonMobility>,
         D: FeatureLike<Mass, IonMobility> + KnownCharge,
-        CP: CentroidLike + From<CentroidPeak>,
-        DP: DeconvolutedCentroidLike,
+        CP: CentroidLike + BuildFromArrayMap,
+        DP: DeconvolutedCentroidLike ,
     > Iterator for TDFSpectrumReaderType<C, D, CP, DP>
 {
     type Item = MultiLayerSpectrum<CP, DP>;
@@ -1377,8 +1400,8 @@ impl<
 impl<
         C: FeatureLike<MZ, IonMobility>,
         D: FeatureLike<Mass, IonMobility> + KnownCharge,
-        CP: CentroidLike + From<CentroidPeak>,
-        DP: DeconvolutedCentroidLike,
+        CP: CentroidLike + BuildFromArrayMap,
+        DP: DeconvolutedCentroidLike ,
     > FusedIterator for TDFSpectrumReaderType<C, D, CP, DP>
 {
 }
@@ -1386,8 +1409,8 @@ impl<
 impl<
         C: FeatureLike<MZ, IonMobility>,
         D: FeatureLike<Mass, IonMobility> + KnownCharge,
-        CP: CentroidLike,
-        DP: DeconvolutedCentroidLike,
+        CP: CentroidLike + BuildFromArrayMap,
+        DP: DeconvolutedCentroidLike ,
     > MSDataFileMetadata for TDFSpectrumReaderType<C, D, CP, DP>
 {
     crate::delegate_impl_metadata_trait!(frame_reader);
@@ -1396,8 +1419,8 @@ impl<
 impl<
         C: FeatureLike<MZ, IonMobility>,
         D: FeatureLike<Mass, IonMobility> + KnownCharge,
-        CP: CentroidLike,
-        DP: DeconvolutedCentroidLike,
+        CP: CentroidLike + BuildFromArrayMap,
+        DP: DeconvolutedCentroidLike ,
     > ChromatogramSource for TDFSpectrumReaderType<C, D, CP, DP>
 {
     fn get_chromatogram_by_id(&mut self, id: &str) -> Option<Chromatogram> {
@@ -1416,8 +1439,8 @@ impl<
 impl<
         C: FeatureLike<MZ, IonMobility>,
         D: FeatureLike<Mass, IonMobility> + KnownCharge,
-        CP: CentroidLike,
-        DP: DeconvolutedCentroidLike,
+        CP: CentroidLike + BuildFromArrayMap,
+        DP: DeconvolutedCentroidLike ,
     > TDFSpectrumReaderType<C, D, CP, DP>
 {
     pub fn new<P: AsRef<Path>>(path: P) -> Result<Self, TimsRustError> {
@@ -1508,7 +1531,7 @@ impl<
         spectrum: &mut MultiLayerSpectrum<CP, DP>,
     ) -> Result<(), ArrayRetrievalError>
     where
-        CP: From<CentroidPeak>,
+        CP: From<IonMobilityAwareCentroidPeak>,
     {
         if let Some(arrays) = spectrum.arrays.as_ref() {
             let arrays = BinaryArrayMap3D::stack(arrays)?;
@@ -1524,7 +1547,8 @@ impl<
     }
 
     /// Retrieve a spectrum by index
-    pub fn get(&self, index: usize) -> Result<Option<MultiLayerSpectrum>, TimsRustError> {
+    pub fn get(&self, index: usize) -> Result<Option<MultiLayerSpectrum<CP, DP>>, TimsRustError> where
+        CP: From<IonMobilityAwareCentroidPeak> {
         self.frame_reader.get(index).map(|f| {
             f.map(|f| {
                 self.frame_reader.frame_to_spectrum(
@@ -1534,6 +1558,17 @@ impl<
                 )
             })
         })
+    }
+
+    /// Consume this [`TDFSpectrumReaderType`] to produce a new [`TDFSpectrumReaderType`] with
+    /// a different set of peak types.
+    ///
+    /// The new reader will preserve the values of [`Self::will_consolidate_peaks`] and
+    /// [`Self::peak_merging_tolerance`]
+    pub fn change_peak_types<CP2: CentroidLike + BuildFromArrayMap, DP2: DeconvolutedCentroidLike>(self) -> TDFSpectrumReaderType<C, D, CP2, DP2> {
+        let do_consolidate = self.do_consolidate_peaks;
+        let merging_tolerance = self.peak_merging_tolerance;
+        self.into_inner().into_spectrum_reader_with_peak_merging_tolerance::<CP2, DP2>(merging_tolerance, do_consolidate)
     }
 
     /// Consume the spectrum reader, retrieving the underlying [`TDFFrameReaderType`]
@@ -1571,13 +1606,13 @@ impl<
     }
 
     /// Indicate whether or not to remove the ion mobility dimension from the peak list and merge
-    /// m/z values at adjacent ion mobilities
+    /// m/z values at adjacent ion mobilities. This is a form of ion mobility centroiding.
     pub fn will_consolidate_peaks(&self) -> bool {
         self.do_consolidate_peaks
     }
 
     /// Set whether or not to remove the ion mobility dimension from the peak list and merge
-    /// m/z values at adjacent ion mobilities.
+    /// m/z values at adjacent ion mobilities. This is a form of ion mobility centroiding.
     pub fn set_consolidate_peaks(&mut self, do_consolidate_peaks: bool) {
         self.do_consolidate_peaks = do_consolidate_peaks;
     }
@@ -1596,11 +1631,12 @@ impl<
     }
 }
 
+
 pub type TDFSpectrumReader = TDFSpectrumReaderType<
     Feature<MZ, IonMobility>,
     ChargedFeature<Mass, IonMobility>,
-    CentroidPeak,
-    DeconvolutedPeak,
+    InverseReducedIonMobilityCentroidPeak,
+    InverseReducedIonMobilityDeconvolutedCentroidPeak,
 >;
 
 fn index_to_precursor(
@@ -1856,8 +1892,8 @@ fn frame_to_description(
 impl<
         C: FeatureLike<MZ, IonMobility>,
         D: FeatureLike<Mass, IonMobility> + KnownCharge,
-        CP: CentroidLike + From<CentroidPeak>,
-        DP: DeconvolutedCentroidLike,
+        CP: CentroidLike + BuildFromArrayMap,
+        DP: DeconvolutedCentroidLike ,
     > MZFileReader<CP, DP, MultiLayerSpectrum<CP, DP>> for TDFSpectrumReaderType<C, D, CP, DP>
 {
     fn construct_index_from_stream(&mut self) -> u64 {

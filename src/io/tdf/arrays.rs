@@ -3,12 +3,20 @@ use std::{
     ops::{Range, RangeBounds},
 };
 
-use mzpeaks::{feature::Feature, IonMobility, MZPeakSetType, MZ};
+use mzdata_bindata::conversion_helpers::InverseReducedIonMobilityCentroidPeak;
+use mzpeaks::{
+    feature::Feature, peak::IonMobilityAwareCentroidPeak, IonMobility, MZPeakSetType, MZ,
+};
 use timsrust::{converters::ConvertableDomain, Metadata};
 
 use crate::{
-    io::tdf::{CalibrationParameters, sql::SQLFrame}, mzpeaks::{CentroidPeak, PeakSet}, params::Unit, prelude::*, spectrum::{
-        ArrayType, BinaryArrayMap, BinaryDataArrayType, DataArray, bindata::{ArrayRetrievalError, BinaryArrayMap3D},
+    io::tdf::{sql::SQLFrame, CalibrationParameters},
+    mzpeaks::{CentroidPeak, PeakSet},
+    params::Unit,
+    prelude::*,
+    spectrum::{
+        bindata::{ArrayRetrievalError, BinaryArrayMap3D},
+        ArrayType, BinaryArrayMap, BinaryDataArrayType, DataArray,
     },
 };
 
@@ -17,16 +25,32 @@ use mzsignal::feature_mapping::{FeatureGraphBuilder, IMMSMapExtracter};
 pub struct FrameToArraysMapper<'a> {
     frame: &'a timsrust::Frame,
     calibration_models: &'a CalibrationParameters,
-    frame_meta: &'a SQLFrame
+    frame_meta: &'a SQLFrame,
 }
 
 impl<'a> FrameToArraysMapper<'a> {
-    pub fn new(frame: &'a timsrust::Frame, calibration_models: &'a CalibrationParameters, frame_meta: &'a SQLFrame) -> Self {
-        Self { frame, calibration_models, frame_meta }
+    pub fn new(
+        frame: &'a timsrust::Frame,
+        calibration_models: &'a CalibrationParameters,
+        frame_meta: &'a SQLFrame,
+    ) -> Self {
+        Self {
+            frame,
+            calibration_models,
+            frame_meta,
+        }
     }
 
-    fn find_calibration_models(&self) -> (super::calibration::MzCalibrationModel, super::calibration::TimsCalibrationModel) {
-        let mz_model = match self.calibration_models.find_mz_model_for_frame(self.frame_meta) {
+    fn find_calibration_models(
+        &self,
+    ) -> (
+        super::calibration::MzCalibrationModel,
+        super::calibration::TimsCalibrationModel,
+    ) {
+        let mz_model = match self
+            .calibration_models
+            .find_mz_model_for_frame(self.frame_meta)
+        {
             Ok(model) => model,
             Err(e) => {
                 log::warn!("Falling back to basic m/z model: {e}");
@@ -34,12 +58,15 @@ impl<'a> FrameToArraysMapper<'a> {
             }
         };
 
-        let im_model = match self.calibration_models.find_tims_model_for_frame(self.frame_meta) {
+        let im_model = match self
+            .calibration_models
+            .find_tims_model_for_frame(self.frame_meta)
+        {
             Ok(model) => model,
             Err(e) => {
                 log::warn!("Falling back to basic ion mobility model: {e}");
                 self.calibration_models.basic_im_model.into()
-            },
+            }
         };
         (mz_model, im_model)
     }
@@ -69,8 +96,7 @@ impl<'a> FrameToArraysMapper<'a> {
         let mut im_dimension = Vec::with_capacity(span);
         let mut arrays = Vec::with_capacity(span);
 
-        let (mz_converter,
-             im_converter) = self.find_calibration_models();
+        let (mz_converter, im_converter) = self.find_calibration_models();
 
         for scan in first_scan..final_scan {
             let begin = self.frame.scan_offsets[scan];
@@ -82,13 +108,17 @@ impl<'a> FrameToArraysMapper<'a> {
             let mut intensity_array_bytes: Vec<u8> =
                 Vec::with_capacity(width * BinaryDataArrayType::Float32.size_of());
 
-            self.frame.tof_indices[begin..end].iter().for_each(|tof_idx| {
-                mz_array_bytes
-                    .extend_from_slice(&mz_converter.convert(*tof_idx).to_le_bytes())
-            });
-            self.frame.intensities[begin..end].iter().for_each(|intensity| {
-                intensity_array_bytes.extend_from_slice(&((*intensity as u64) as f32).to_le_bytes())
-            });
+            self.frame.tof_indices[begin..end]
+                .iter()
+                .for_each(|tof_idx| {
+                    mz_array_bytes.extend_from_slice(&mz_converter.convert(*tof_idx).to_le_bytes())
+                });
+            self.frame.intensities[begin..end]
+                .iter()
+                .for_each(|intensity| {
+                    intensity_array_bytes
+                        .extend_from_slice(&((*intensity as u64) as f32).to_le_bytes())
+                });
             let drift = im_converter.convert(scan as u32);
             im_dimension.push(drift);
 
@@ -126,7 +156,7 @@ impl<'a> FrameToArraysMapper<'a> {
     }
 }
 
-pub fn consolidate_peaks<CP: CentroidLike + From<CentroidPeak>>(
+pub fn consolidate_peaks<CP: CentroidLike + BuildFromArrayMap>(
     arrays: &BinaryArrayMap3D,
     scan_range: &Range<u32>,
     metadata: &Metadata,
@@ -159,14 +189,12 @@ pub fn consolidate_peaks<CP: CentroidLike + From<CentroidPeak>>(
     }
 
     if peaks.len() == 1 {
-        return Ok(peaks
+        let (time, ps) = &peaks[0];
+        let peaks: Vec<_> = ps
             .into_iter()
-            .next()
-            .unwrap()
-            .1
-            .into_iter()
-            .map(|p| p.into())
-            .collect());
+            .map(|p| InverseReducedIonMobilityCentroidPeak::from(IonMobilityAwareCentroidPeak::new(p.mz, *time, p.intensity, p.index)))
+            .collect();
+        return CP::try_from_arrays(&BuildArrayMapFrom::as_arrays(&peaks)).map(|v| v.into())
     }
 
     let mut extracter = IMMSMapExtracter::from_iter(peaks);
@@ -180,10 +208,17 @@ pub fn consolidate_peaks<CP: CentroidLike + From<CentroidPeak>>(
         .bridge_feature_gaps(features, error_tolerance, f64::INFINITY)
         .features;
 
-    let peaks: MZPeakSetType<CP> = features
+    let peaks: Vec<_> = features
         .iter()
-        .map(|f| CentroidPeak::new(f.mz(), f.intensity(), 0).into())
+        .map(|f| {
+            InverseReducedIonMobilityCentroidPeak::from(IonMobilityAwareCentroidPeak::new(
+                f.mz(),
+                f.apex_time().unwrap_or_default(),
+                f.intensity(),
+                0,
+            ))
+        })
         .collect();
 
-    Ok(peaks)
+    CP::try_from_arrays(&BuildArrayMapFrom::as_arrays(&peaks)).map(|v| v.into())
 }
