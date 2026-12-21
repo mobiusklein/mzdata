@@ -13,7 +13,7 @@ pub use crate::io::traits::{
     AsyncChromatogramSource, AsyncIntoIonMobilityFrameSource, AsyncIonMobilityFrameSource,
     AsyncSpectrumSource,
 };
-pub use crate::meta::MSDataFileMetadata;
+pub use crate::meta::{MSDataFileMetadata, CvMapped, FindTerm};
 pub use crate::params::{ParamDescribed, ParamLike, ParamValue};
 pub use crate::spectrum::bindata::{
     BuildArrayMap3DFrom, BuildArrayMapFrom, BuildFromArrayMap, BuildFromArrayMap3D, ByteArrayView,
