@@ -667,9 +667,9 @@ dependencies = [
 
 [[package]]
 name = "dotnetrawfilereader-sys"
-version = "0.8.7"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6aac6c84d5d2f6a4f80587e6654e861be9af4460f7f5691e68da46d786d3a78d"
+checksum = "eeb93a37fffc854bd80dfb41fd0079f85a1a05d0f409a1f9dd625408f1967b2a"
 dependencies = [
  "include_dir",
  "netcorehost",
@@ -1667,7 +1667,7 @@ dependencies = [
 
 [[package]]
 name = "mzdata"
-version = "0.70.0"
+version = "0.70.2"
 dependencies = [
  "base64-simd",
  "bitflags 2.11.0",
@@ -1704,7 +1704,7 @@ dependencies = [
 
 [[package]]
 name = "mzdata-bindata"
-version = "0.70.0"
+version = "0.70.2"
 dependencies = [
  "base64-simd",
  "bytemuck",
@@ -1724,7 +1724,7 @@ dependencies = [
 
 [[package]]
 name = "mzdata-meta"
-version = "0.70.0"
+version = "0.70.2"
 dependencies = [
  "bitflags 2.11.0",
  "jiff 1.1.0",
@@ -1741,7 +1741,7 @@ dependencies = [
 
 [[package]]
 name = "mzdata-param"
-version = "0.70.0"
+version = "0.70.2"
 dependencies = [
  "log",
  "serde",
@@ -1751,7 +1751,7 @@ dependencies = [
 
 [[package]]
 name = "mzdata-spectrum"
-version = "0.70.0"
+version = "0.70.2"
 dependencies = [
  "identity-hash",
  "log",
@@ -2191,7 +2191,7 @@ dependencies = [
 
 [[package]]
 name = "pymzdata"
-version = "0.70.0"
+version = "0.70.2"
 dependencies = [
  "mzdata",
  "mzpeaks",
@@ -3018,9 +3018,9 @@ dependencies = [
 
 [[package]]
 name = "thermorawfilereader"
-version = "0.8.7"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe5c1dae419b10f68fb2057846afe87b99506223d977ce1c1b49ccbde80738ec"
+checksum = "102242836223baacd50960441b4123be9c44196983761c2ba09ef7d3f2cae93a"
 dependencies = [
  "bytemuck",
  "dotnetrawfilereader-sys",
