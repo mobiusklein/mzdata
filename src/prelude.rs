@@ -11,8 +11,10 @@ pub use crate::io::_SourceFileExt;
 #[cfg(feature = "async_partial")]
 pub use crate::io::traits::{
     AsyncChromatogramSource, AsyncIntoIonMobilityFrameSource, AsyncIonMobilityFrameSource,
-    AsyncSpectrumSource,
+    AsyncSpectrumSource, AsyncRandomAccessIonMobilityFrameIterator
 };
+#[cfg(feature = "async")]
+pub use crate::io::traits::{AsyncMZFileReader};
 pub use crate::meta::{MSDataFileMetadata, CvMapped, FindTerm};
 pub use crate::params::{ParamDescribed, ParamLike, ParamValue};
 pub use crate::spectrum::bindata::{
