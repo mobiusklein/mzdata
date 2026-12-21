@@ -60,6 +60,23 @@ pub trait MGFHeaderStyle: Sized {
                 writer.handle.write_all(b" ")?;
                 writer.handle.write_all(charge.to_string().as_bytes())?;
             }
+            /*
+            if let Some(im) = ion.ion_mobility() {
+                writer.handle.write_all(b"ION_MOBILITY=")?;
+                writer.handle.write_all(ion.mz.to_string().as_bytes())?;
+                writer.handle.write_all(b" ")?;
+                writer
+                    .handle
+                    .write_all(ion.intensity.to_string().as_bytes())?;
+                if let Some(charge) = ion.charge {
+                    writer.handle.write_all(b" ")?;
+                    writer.handle.write_all(charge.to_string().as_bytes())?;
+                }
+                writer.handle.write_all(b" ")?;
+                writer.handle.write_all(im.to_string().as_bytes())?;
+                writer.handle.write_all(b"\n")?;
+            }
+             */
             writer.handle.write_all(b"\n")?;
             for param in ion
                 .params()
@@ -328,6 +345,9 @@ TITLE="#,
     }
 }
 
+/// For compatibility, [`MGFWriterType`] implements [`MSDataFileMetadata`], but MGF has no mechanism
+/// for writing segregated run-level metadata. This content will be ignored save where it might be
+/// used by a [`MGFHeaderStyle`] implementation.
 impl<W: io::Write, C: CentroidLike, D: DeconvolutedCentroidLike, Y: MGFHeaderStyle>
     MSDataFileMetadata for MGFWriterType<W, C, D, Y>
 {

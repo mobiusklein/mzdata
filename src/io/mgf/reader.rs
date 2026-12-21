@@ -558,6 +558,9 @@ pub(crate) trait MGFLineParsing<
                         ..Default::default()
                     });
                 }
+                "ION_MOBILITY" => {
+                    // TODO
+                }
                 "CHARGE" => {
                     builder.precursor_charge = self.parse_charge(value);
                     if builder.description.precursor.is_empty() {
