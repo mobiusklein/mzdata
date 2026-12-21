@@ -795,10 +795,10 @@ pub trait PrecursorSelection {
     fn ion(&self) -> Option<&SelectedIon>;
     /// Describes the isolation window around the selected ion
     fn isolation_window(&self) -> &IsolationWindow;
-    /// The precursor scan ID, if given
-    fn precursor_id(&self) -> Option<&String>;
-    /// The product scan ID, if given
-    fn product_id(&self) -> Option<&String>;
+    /// The precursor scan ID, if available
+    fn precursor_id(&self) -> Option<&str>;
+    /// The product scan ID, if available
+    fn product_id(&self) -> Option<&str>;
     /// The activation process applied to the precursor ion
     fn activation(&self) -> &Activation;
 
@@ -832,12 +832,12 @@ impl PrecursorSelection for Precursor {
         &self.isolation_window
     }
 
-    fn precursor_id(&self) -> Option<&String> {
-        self.precursor_id.as_ref()
+    fn precursor_id(&self) -> Option<&str> {
+        self.precursor_id.as_deref()
     }
 
-    fn product_id(&self) -> Option<&String> {
-        self.product_id.as_ref()
+    fn product_id(&self) -> Option<&str> {
+        self.product_id.as_deref()
     }
 
     fn activation(&self) -> &Activation {
