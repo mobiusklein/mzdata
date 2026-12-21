@@ -18,7 +18,7 @@ use crate::prelude::MSDataFileMetadata;
 use crate::spectrum::group::{SpectrumGroup, SpectrumGroupingIterator};
 use crate::spectrum::spectrum_types::{MultiLayerSpectrum, SpectrumLike};
 
-use super::{util::DetailLevelGuard, SpectrumGrouping};
+use super::{util::DetailLevelGuard, SpectrumGrouping, ResetGuard};
 
 /// A base trait defining the behaviors of a source of spectra.
 ///
@@ -63,6 +63,12 @@ pub trait SpectrumSource<
         let mut guard = DetailLevelGuard::new(self, level, Self::set_detail_level);
         guard.set_detail_level(detail_level);
         guard
+    }
+
+    /// Create a [`ResetGuard`] instance wrapping this instance that will call [`Self::reset`] after
+    /// the guard is dropped.
+    fn reset_after(&mut self) -> ResetGuard<'_, Self> where Self: Sized {
+        ResetGuard::new(self, Self::reset)
     }
 
     /// Retrieve a spectrum by it's native ID
@@ -1228,17 +1234,17 @@ mod async_traits {
         /// depend upon the underlying reader.
         fn set_detail_level(&mut self, detail_level: DetailLevel);
 
-    /// Create a [`DetailLevelGuard`] instance wrapping this instance that will restore the current
-    /// [`DetailLevel`] when it drops, but will have use `detail_level` while the guard lives.
-    ///
-    /// # See also
-    /// [`Self::set_detail_level`] and note about reader types and detail levels
-    fn with_detail_level(&mut self, detail_level: DetailLevel) -> DetailLevelGuard<'_, Self> where Self: Sized {
-        let level = *self.detail_level();
-        let mut guard = DetailLevelGuard::new(self, level, Self::set_detail_level);
-        guard.set_detail_level(detail_level);
-        guard
-    }
+        /// Create a [`DetailLevelGuard`] instance wrapping this instance that will restore the current
+        /// [`DetailLevel`] when it drops, but will have use `detail_level` while the guard lives.
+        ///
+        /// # See also
+        /// [`Self::set_detail_level`] and note about reader types and detail levels
+        fn with_detail_level(&mut self, detail_level: DetailLevel) -> DetailLevelGuard<'_, Self> where Self: Sized {
+            let level = *self.detail_level();
+            let mut guard = DetailLevelGuard::new(self, level, Self::set_detail_level);
+            guard.set_detail_level(detail_level);
+            guard
+        }
 
         /// Retrieve a spectrum by it's native ID
         fn get_spectrum_by_id(&mut self, id: &str) -> impl Future<Output = Option<S>>;

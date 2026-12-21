@@ -21,7 +21,7 @@ use crate::{
 
 use super::{
     util::DetailLevelGuard, IonMobilityFrameGrouping, RandomAccessSpectrumIterator,
-    SpectrumAccessError, SpectrumSource,
+    SpectrumAccessError, SpectrumSource, ResetGuard,
 };
 
 /// An analog of [`SpectrumSource`] for [`IonMobilityFrameLike`] producing types
@@ -66,6 +66,12 @@ pub trait IonMobilityFrameSource<
         let mut guard = DetailLevelGuard::new(self, level, Self::set_detail_level);
         guard.set_detail_level(detail_level);
         guard
+    }
+
+    /// Create a [`ResetGuard`] instance wrapping this instance that will call [`Self::reset`] after
+    /// the guard is dropped.
+    fn reset_after(&mut self) -> ResetGuard<'_, Self> where Self: Sized {
+        ResetGuard::new(self, Self::reset)
     }
 
     /// Retrieve a frame by it's native ID

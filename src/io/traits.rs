@@ -9,9 +9,7 @@ pub use spectrum::{
     SpectrumIterator, SpectrumReceiver, SpectrumSource,
     SpectrumSourceWithMetadata, SpectrumWriter, StreamingSpectrumIterator,
 };
-#[cfg(any(feature = "mgf", feature = "mzml"))]
-pub(crate) use util::DetailLevelGuard;
-pub use util::SeekRead;
+pub use util::{DetailLevelGuard, SeekRead, ResetGuard};
 
 pub use frame::{
     BorrowedGeneric3DIonMobilityFrameSource, Generic3DIonMobilityFrameSource,

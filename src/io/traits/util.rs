@@ -53,10 +53,62 @@ impl<'a, T: ?Sized> DetailLevelGuard<'a, T> {
             restore,
         }
     }
+
+    /// Run a function `f` that takes a mutable reference to the inner type that returns
+    /// a value of type `U` that consumes the guard
+    pub fn then<U>(self, f: fn(&mut T) -> U) -> U {
+        f(self.source)
+    }
 }
 
 impl<T: ?Sized> Drop for DetailLevelGuard<'_, T> {
     fn drop(&mut self) {
         (self.restore)(self.source, self.saved);
+    }
+}
+
+/// Reset the inner type that will have its file position reset after this
+/// guard is dropped.
+///
+/// Convenience wrappers are provided by the base traits like [`SpectrumSource`](super::SpectrumSource)
+/// to make this a one-line invocation.
+///
+/// # See also
+/// [`SpectrumSource::reset_after`](super::SpectrumSource::reset_after)
+/// [`IonMobilityFrameSource::reset_after`](super::IonMobilityFrameSource::reset_after)
+pub struct ResetGuard<'a, T: ?Sized> {
+    pub source: &'a mut T,
+    restore: fn(&mut T),
+}
+
+impl<'a, T: ?Sized> ResetGuard<'a, T> {
+    pub fn new(source: &'a mut T, restore: fn(&mut T)) -> Self {
+        Self { source, restore }
+    }
+
+    /// Run a function `f` that takes a mutable reference to the inner type that returns
+    /// a value of type `U` that consumes the guard
+    pub fn then<U>(self, f: fn(&mut T) -> U) -> U {
+        f(self.source)
+    }
+}
+
+impl<'a, T: ?Sized> DerefMut for ResetGuard<'a, T> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.source
+    }
+}
+
+impl<'a, T: ?Sized> Deref for ResetGuard<'a, T> {
+    type Target = T;
+
+    fn deref(&self) -> &Self::Target {
+        self.source
+    }
+}
+
+impl<T: ?Sized> Drop for ResetGuard<'_, T> {
+    fn drop(&mut self) {
+        (self.restore)(self.source);
     }
 }
