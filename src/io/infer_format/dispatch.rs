@@ -155,7 +155,9 @@ impl<
 
     /// See [`MZReaderType::open_read_seek_generic`]
     pub fn from_read_seek_generic(self, source: Box<dyn SeekRead>) -> Result<MZReaderType<Box<dyn SeekRead>, C, D>, io::Error> {
-        MZReaderType::<Box<dyn SeekRead>, C, D>::open_read_seek_generic(source)
+        let mut reader = MZReaderType::<Box<dyn SeekRead>, C, D>::open_read_seek_generic(source)?;
+        reader.set_detail_level(self.detail_level);
+        Ok(reader)
     }
 
     /// Create a reader from a type that supports [`io::Read`].
@@ -180,7 +182,7 @@ impl<
 
     /// See [`MZReaderType::open_read_generic`]
     pub fn from_read_generic(self, source: Box<dyn io::Read>) -> io::Result<StreamingSpectrumIterator<C, D, MultiLayerSpectrum<C, D>, MZReaderType<PreBufferedStream<Box<dyn io::Read>>, C, D>>> {
-        MZReaderType::<PreBufferedStream<fs::File>, C, D>::open_read_generic(source)
+        MZReaderType::<PreBufferedStream<fs::File>, C, D>::open_read_generic(source).map(| mut this| { this.set_detail_level(self.detail_level); this })
     }
 
     /// Create a "reader" from an existing collection of spectra in memory.
@@ -195,7 +197,9 @@ impl<
     /// All spectra are kept in memory, so keep this in mind if you are passing a large collection!
     pub fn from_spectra(self, source: impl IntoIterator<Item = MultiLayerSpectrum<C, D>>, metadata: Option<FileMetadataConfig>) -> MZReaderType<Cursor<&'static [u8]>, C, D>
             where C: Clone + Send + Sync + 'static, D: Clone + Send + Sync + 'static {
-        MZReaderType::<Cursor<&'static [u8]>, C, D>::open_spectra(source, metadata)
+        let mut this = MZReaderType::<Cursor<&'static [u8]>, C, D>::open_spectra(source, metadata);
+        this.set_detail_level(self.detail_level);
+        this
     }
 }
 
