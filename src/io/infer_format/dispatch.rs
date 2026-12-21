@@ -384,6 +384,8 @@ impl<R: io::Read + io::Seek,
             MZReaderType::MzMLb(r) => r.get_chromatogram_by_id(id),
             #[cfg(feature = "bruker_tdf")]
             MZReaderType::BrukerTDF(r) => r.get_chromatogram_by_id(id),
+            #[cfg(feature = "imzml")]
+            MZReaderType::IMzML(r) => r.get_chromatogram_by_id(id),
             _ => None
         }
     }
@@ -400,6 +402,8 @@ impl<R: io::Read + io::Seek,
             MZReaderType::MzMLb(r) => r.get_chromatogram_by_index(index),
             #[cfg(feature = "bruker_tdf")]
             MZReaderType::BrukerTDF(r) => r.get_chromatogram_by_index(index),
+            #[cfg(feature = "imzml")]
+            MZReaderType::IMzML(r) => r.get_chromatogram_by_index(index),
             _ => None
         }
     }
@@ -416,6 +420,8 @@ impl<R: io::Read + io::Seek,
             MZReaderType::MzMLb(r) => r.count_chromatograms(),
             #[cfg(feature = "bruker_tdf")]
             MZReaderType::BrukerTDF(r) => r.count_chromatograms(),
+            #[cfg(feature = "imzml")]
+            MZReaderType::IMzML(r) => r.count_chromatograms(),
             _ => 0
         }
     }
@@ -805,7 +811,6 @@ macro_rules! msfmt_dispatch_cap {
     };
 }
 
-#[allow(unused)]
 impl<C: CentroidLike + From<CentroidPeak> + BuildFromArrayMap,
      D: DeconvolutedCentroidLike + From<DeconvolutedPeak> + BuildFromArrayMap,
      R: io::Read + io::Seek> RandomAccessSpectrumIterator<C, D, MultiLayerSpectrum<C, D>> for MZReaderType<R, C, D> {
@@ -825,7 +830,6 @@ impl<C: CentroidLike + From<CentroidPeak> + BuildFromArrayMap,
     }
 }
 
-#[allow(unused)]
 impl<C: CentroidLike + From<CentroidPeak> + BuildFromArrayMap,
      D: DeconvolutedCentroidLike + From<DeconvolutedPeak> + BuildFromArrayMap,
      R: io::Read + io::Seek> IntoIonMobilityFrameSource<C, D> for MZReaderType<R, C, D> {
@@ -1286,7 +1290,11 @@ macro_rules! immsfmt_dispatch {
 }
 
 
-impl<R: io::Read + io::Seek, C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownCharge, CP: CentroidLike + From<CentroidPeak> + BuildFromArrayMap, DP: DeconvolutedCentroidLike + From<DeconvolutedPeak> + BuildFromArrayMap> MSDataFileMetadata for IMMZReaderType<R, C, D, CP, DP> {
+impl<R: io::Read + io::Seek,
+     C: FeatureLike<MZ, IonMobility>,
+     D: FeatureLike<Mass, IonMobility> + KnownCharge,
+     CP: CentroidLike + From<CentroidPeak> + BuildFromArrayMap,
+     DP: DeconvolutedCentroidLike + From<DeconvolutedPeak> + BuildFromArrayMap> MSDataFileMetadata for IMMZReaderType<R, C, D, CP, DP> {
     fn data_processings(&self) -> &Vec<crate::meta::DataProcessing> {
         immsfmt_dispatch!(self, reader, reader.data_processings())
     }
@@ -1348,8 +1356,11 @@ impl<R: io::Read + io::Seek, C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mas
     }
 }
 
-#[allow(unused)]
-impl<R: io::Read + io::Seek, C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownCharge, CP: CentroidLike + From<CentroidPeak> + BuildFromArrayMap, DP: DeconvolutedCentroidLike + From<DeconvolutedPeak> + BuildFromArrayMap> IonMobilityFrameSource<C, D, MultiLayerIonMobilityFrame<C, D>> for IMMZReaderType<R, C, D, CP, DP> {
+impl<R: io::Read + io::Seek,
+     C: FeatureLike<MZ, IonMobility>,
+     D: FeatureLike<Mass, IonMobility> + KnownCharge,
+     CP: CentroidLike + From<CentroidPeak> + BuildFromArrayMap,
+     DP: DeconvolutedCentroidLike + From<DeconvolutedPeak> + BuildFromArrayMap> IonMobilityFrameSource<C, D, MultiLayerIonMobilityFrame<C, D>> for IMMZReaderType<R, C, D, CP, DP> {
     fn reset(&mut self) {
         immsfmt_dispatch!(self, reader, reader.reset())
     }
@@ -1379,8 +1390,11 @@ impl<R: io::Read + io::Seek, C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mas
     }
 }
 
-#[allow(unused)]
-impl<R: io::Read + io::Seek, C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownCharge, CP: CentroidLike + From<CentroidPeak> + BuildFromArrayMap, DP: DeconvolutedCentroidLike + From<DeconvolutedPeak> + BuildFromArrayMap> RandomAccessIonMobilityFrameIterator<C, D, MultiLayerIonMobilityFrame<C, D>> for IMMZReaderType<R, C, D, CP, DP> {
+impl<R: io::Read + io::Seek,
+     C: FeatureLike<MZ, IonMobility>,
+     D: FeatureLike<Mass, IonMobility> + KnownCharge,
+     CP: CentroidLike + From<CentroidPeak> + BuildFromArrayMap,
+     DP: DeconvolutedCentroidLike + From<DeconvolutedPeak> + BuildFromArrayMap> RandomAccessIonMobilityFrameIterator<C, D, MultiLayerIonMobilityFrame<C, D>> for IMMZReaderType<R, C, D, CP, DP> {
     fn start_from_id(&mut self, id: &str) -> Result<&mut Self, crate::io::IonMobilityFrameAccessError> {
         immsfmt_dispatch!(self, reader, {reader.start_from_id(id)?;});
         Ok(self)
@@ -1394,6 +1408,25 @@ impl<R: io::Read + io::Seek, C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mas
     fn start_from_time(&mut self, time: f64) -> Result<&mut Self, crate::io::IonMobilityFrameAccessError> {
         immsfmt_dispatch!(self, reader, {reader.start_from_time(time)?;});
         Ok(self)
+    }
+}
+
+impl<R: io::Read + io::Seek,
+     C: FeatureLike<MZ, IonMobility>,
+     D: FeatureLike<Mass, IonMobility> + KnownCharge,
+     CP: CentroidLike + From<CentroidPeak> + BuildFromArrayMap,
+     DP: DeconvolutedCentroidLike + From<DeconvolutedPeak> + BuildFromArrayMap> ChromatogramSource for IMMZReaderType<R, C, D, CP, DP> {
+
+    fn get_chromatogram_by_id(&mut self, id: &str) -> Option<mzdata_spectrum::Chromatogram> {
+        immsfmt_dispatch!(self, reader, { reader.get_chromatogram_by_id(id) })
+    }
+
+    fn get_chromatogram_by_index(&mut self, index: usize) -> Option<mzdata_spectrum::Chromatogram> {
+        immsfmt_dispatch!(self, reader, { reader.get_chromatogram_by_index(index) })
+    }
+
+    fn count_chromatograms(&self) -> usize {
+        immsfmt_dispatch!(self, reader, { reader.count_chromatograms() })
     }
 }
 

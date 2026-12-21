@@ -10,9 +10,9 @@ use mzpeaks::{
     CentroidLike, DeconvolutedCentroidLike, IonMobility, KnownCharge, Mass, MZ,
 };
 
-use crate::spectrum::group::IonMobilityFrameGroupingIterator;
 use crate::spectrum::spectrum_types::MultiLayerSpectrum;
 use crate::spectrum::{IonMobilityFrameLike, MultiLayerIonMobilityFrame};
+use crate::{io::ChromatogramSource, spectrum::group::IonMobilityFrameGroupingIterator};
 use crate::{
     io::{DetailLevel, OffsetIndex},
     prelude::{MSDataFileMetadata, SpectrumLike},
@@ -20,8 +20,8 @@ use crate::{
 };
 
 use super::{
-    util::DetailLevelGuard, IonMobilityFrameGrouping, RandomAccessSpectrumIterator,
-    SpectrumAccessError, SpectrumSource, ResetGuard,
+    util::DetailLevelGuard, IonMobilityFrameGrouping, RandomAccessSpectrumIterator, ResetGuard,
+    SpectrumAccessError, SpectrumSource,
 };
 
 /// An analog of [`SpectrumSource`] for [`IonMobilityFrameLike`] producing types
@@ -70,7 +70,10 @@ pub trait IonMobilityFrameSource<
 
     /// Create a [`ResetGuard`] instance wrapping this instance that will call [`Self::reset`] after
     /// the guard is dropped.
-    fn reset_after(&mut self) -> ResetGuard<'_, Self> where Self: Sized {
+    fn reset_after(&mut self) -> ResetGuard<'_, Self>
+    where
+        Self: Sized,
+    {
         ResetGuard::new(self, Self::reset)
     }
 
@@ -363,6 +366,30 @@ pub struct Generic3DIonMobilityFrameSource<
     _dp: PhantomData<DP>,
     _c: PhantomData<C>,
     _d: PhantomData<D>,
+}
+
+/// Generic3DIonMobilityFrameSource implements [`ChromatogramSource`] if its source does
+impl<
+        CP: CentroidLike,
+        DP: DeconvolutedCentroidLike,
+        R: SpectrumSource<CP, DP, MultiLayerSpectrum<CP, DP>>,
+        C: FeatureLike<MZ, IonMobility>,
+        D: FeatureLike<Mass, IonMobility> + KnownCharge,
+    > ChromatogramSource for Generic3DIonMobilityFrameSource<CP, DP, R, C, D>
+where
+    R: ChromatogramSource,
+{
+    fn get_chromatogram_by_id(&mut self, id: &str) -> Option<mzdata_spectrum::Chromatogram> {
+        self.source.get_chromatogram_by_id(id)
+    }
+
+    fn get_chromatogram_by_index(&mut self, index: usize) -> Option<mzdata_spectrum::Chromatogram> {
+        self.source.get_chromatogram_by_index(index)
+    }
+
+    fn count_chromatograms(&self) -> usize {
+        self.source.count_chromatograms()
+    }
 }
 
 impl<
@@ -807,6 +834,29 @@ pub struct BorrowedGeneric3DIonMobilityFrameSource<
     _dp: PhantomData<DP>,
     _c: PhantomData<C>,
     _d: PhantomData<D>,
+}
+
+impl<
+        'a,
+        CP: CentroidLike,
+        DP: DeconvolutedCentroidLike,
+        R: SpectrumSource<CP, DP, MultiLayerSpectrum<CP, DP>>,
+        C: FeatureLike<MZ, IonMobility>,
+        D: FeatureLike<Mass, IonMobility> + KnownCharge,
+    > ChromatogramSource for BorrowedGeneric3DIonMobilityFrameSource<'a, CP, DP, R, C, D>
+    where R: ChromatogramSource
+{
+    fn get_chromatogram_by_id(&mut self, id: &str) -> Option<mzdata_spectrum::Chromatogram> {
+        self.source.get_chromatogram_by_id(id)
+    }
+
+    fn get_chromatogram_by_index(&mut self, index: usize) -> Option<mzdata_spectrum::Chromatogram> {
+        self.source.get_chromatogram_by_index(index)
+    }
+
+    fn count_chromatograms(&self) -> usize {
+        self.source.count_chromatograms()
+    }
 }
 
 impl<
