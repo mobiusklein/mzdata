@@ -13,7 +13,8 @@ use crate::params::{
 };
 use mzdata_meta::DissociationMethodTerm;
 use mzdata_param::{
-    ParamList, curie, find_param_method, impl_param_described, impl_param_described_deferred,
+    ParamList, ValueRef, curie, find_param_method, impl_param_described,
+    impl_param_described_deferred,
 };
 
 /**
@@ -70,7 +71,6 @@ impl Display for IsolationWindowState {
 pub struct IsolationWindowBuilder<'a>(pub &'a mut IsolationWindow);
 
 impl<'a> IsolationWindowBuilder<'a> {
-
     /// Get the current state of the isolation window
     pub const fn flags(&self) -> IsolationWindowState {
         self.0.flags
@@ -86,7 +86,7 @@ impl<'a> IsolationWindowBuilder<'a> {
                 if self.0.lower_bound != 0.0 {
                     self.0.lower_bound = self.0.target - self.0.lower_bound;
                 }
-                if self.0.upper_bound != 0.0  {
+                if self.0.upper_bound != 0.0 {
                     self.0.upper_bound += self.0.target;
                 }
                 IsolationWindowState::Complete
@@ -116,7 +116,9 @@ impl<'a> IsolationWindowBuilder<'a> {
             }
             IsolationWindowState::Explicit => {
                 if self.0.target == 0.0 {
-                    panic!("Mixed relative and absolute isolation window bounds could not be resolvd. Explicit and relative bounds specified before target");
+                    panic!(
+                        "Mixed relative and absolute isolation window bounds could not be resolvd. Explicit and relative bounds specified before target"
+                    );
                 } else {
                     self.0.lower_bound = self.0.target - lower_bound;
                 }
@@ -144,7 +146,9 @@ impl<'a> IsolationWindowBuilder<'a> {
             }
             IsolationWindowState::Explicit => {
                 if self.0.target == 0.0 {
-                    panic!("Mixed relative and absolute isolation window bounds could not be resolvd. Explicit and relative bounds specified before target");
+                    panic!(
+                        "Mixed relative and absolute isolation window bounds could not be resolvd. Explicit and relative bounds specified before target"
+                    );
                 } else {
                     self.0.upper_bound = self.0.target + upper_bound;
                 }
@@ -157,14 +161,17 @@ impl<'a> IsolationWindowBuilder<'a> {
     /// Set the explicit lower limit
     pub const fn lower_limit(self, lower_bound: f32) -> Self {
         match self.0.flags {
-            IsolationWindowState::Unknown | IsolationWindowState::Explicit | IsolationWindowState::Complete | IsolationWindowState::Offset => {
+            IsolationWindowState::Unknown
+            | IsolationWindowState::Explicit
+            | IsolationWindowState::Complete
+            | IsolationWindowState::Offset => {
                 self.0.flags = IsolationWindowState::Explicit;
                 self.0.lower_bound = lower_bound;
                 if self.0.upper_bound != 0.0 && self.0.target != 0.0 {
                     self.0.flags = IsolationWindowState::Complete
                 }
-            },
-            IsolationWindowState::NoIsolation => {},
+            }
+            IsolationWindowState::NoIsolation => {}
         }
         self
     }
@@ -204,7 +211,7 @@ impl<'a> IsolationWindowBuilder<'a> {
     /// Set the isolation window unit
     pub const fn unit(self, unit: Unit) -> Self {
         if unit.is_unknown() {
-            return self
+            return self;
         }
         *self.0.unit_mut() = unit;
         self
@@ -385,7 +392,6 @@ pub(crate) const ION_MOBILITY_SCAN_TERMS: [CURIE; 4] = [
 /// - MS:1001581 FAIMS compensation voltage (volts)
 /// - MS:1003371 SELEXION compensation voltage (volts)
 pub trait IonMobilityMeasure: ParamDescribed {
-
     /// Get the ion mobility coordinate, if one is available.
     fn ion_mobility(&'_ self) -> Option<f64> {
         for u in ION_MOBILITY_SCAN_TERMS {
@@ -443,10 +449,23 @@ impl ScanEvent {
         filter_string,
         &FILTER_STRING,
         |p| { p.as_str() },
-        Option<Cow<'_, str>>
+        Option<Cow<'_, str>>,
+        "Fetch the filter string for this scan, if available"
     );
-    find_param_method!(resolution, &MASS_RESOLUTION);
-    find_param_method!(scan_configuration, &PRESET_SCAN_CONFIGURATION);
+    find_param_method!(
+        resolution,
+        &MASS_RESOLUTION,
+        |p| { mzdata_param::ParamLike::value(p) },
+        Option<ValueRef<'_>>,
+        "Get the mass resolution value, if available"
+    );
+    find_param_method!(
+        scan_configuration,
+        &PRESET_SCAN_CONFIGURATION,
+        |p| { mzdata_param::ParamLike::value(p) },
+        Option<ValueRef<'_>>,
+        "Get the preset scan configuration identifier, if available"
+    );
 }
 
 impl IonMobilityMeasure for ScanEvent {}
@@ -1157,8 +1176,7 @@ impl ChromatogramType {
     pub fn is_aggregate(&self) -> bool {
         matches!(
             self,
-            Self::TotalIonCurrentChromatogram
-                | Self::BasePeakChromatogram
+            Self::TotalIonCurrentChromatogram | Self::BasePeakChromatogram
         )
     }
 
@@ -1270,7 +1288,7 @@ impl_param_described!(ChromatogramDescription);
 mod contains_tests {
     use num_traits::Zero;
 
-use super::*;
+    use super::*;
 
     #[test]
     fn isolation_window_builder_target_only() {
