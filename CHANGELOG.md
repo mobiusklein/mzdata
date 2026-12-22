@@ -5,6 +5,41 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog],
 and this project adheres to [Semantic Versioning].
 
+## [0.71.0] - 2026-12-22
+
+### Added
+
+- Add `FromIterator` to `DataArray` for iterators over canonical data types and strings and `PartialEq`
+- Add `ArraySpecification` type which lets types declare more flexible array requirements that may be one of a set of arrays to satisfy a required dimension. `BuildFromArrayMap::array_specifications` may specify these, but by default is just a copy of `arrays_required`.
+Any type that required a particular ion mobility array type now will accept any ion mobility array type. We cannot be so picky.
+- Added more utility method and trait implementations to `BinaryArraymap` to mirror the `HashMap`-like API
+- Re-arrange how `PeakDataLevel::try_build_peaks` works to try to support more flexible array types by handling errors after they occur instead of looking first for a narrow list of arrays.
+- Add re-export of dependent error types to `mzml` module to make XML error handling easier in downstream libraries
+- Add minimal support for PRM-PASEF data. start detecting Diagonal-PASEF
+- Add unit and array type aware ion mobility peak type wrappers to facilitate better array type inference without breaking the data model.
+- Add `CvMapped`, `FindTerm` to the top-level prelude
+- Add `reset_after` to `SpectrumSource` and `IonMobilityFrameSource`
+- Add `AsyncRandomAccessIonMobilityFrameIterator` and `AsyncMZFileReader` to prelude
+- Add `ChromatogramSource` implementation to `Generic3DIonMobilityFrameSource`, `BorrowedGeneric3DIonMobilityFrameSource` and `IMMZReaderType`
+
+### Changed
+
+- Made `ArrayRetrievalError` non-exhaustive
+- Move `MZReaderType::open_read_seek_generic` to a specialized `impl` block, fixing type inference on `R`
+- Switch `PrecursorSelection::precursor_id` and `::product_id` to return `Option<&str>` from `Option<&String>`
+
+### Documentation
+
+- Improve documentation of param getters of `ScanEvent`
+
+### Fixed
+
+- Make `DetailLevelGuard` public, add to `*Source` trait APIs as `with_detail_level`
+- Change `TDFSpectrumReaderType` to use `InverseReducedIonMobilityCentroidPeak` for its peak type by default and preserve the ion mobility centroiding produced, at the cost of requiring a `BuildFromArrayMap` bound plus an extra copy step.
+- Upgrade to `thermorawfilereader` v0.9.0
+- `MZReaderBuilder` properly sets `detail_level` on all of its build paths.
+- `TDFSpectrumReaderType::try_into_frame_source` preserves `export_models_as_params`
+
 ## [0.70.1] - 2026-12-08
 
 ### Fixed
@@ -1418,7 +1453,8 @@ using mz_read macro. This also prevents potential version mismatches.
 
 <!-- Versions -->
 
-[unreleased]: https://github.com/mobiusklein/mzdata/compare/v0.70.1...HEAD
+[unreleased]: https://github.com/mobiusklein/mzdata/compare/v0.71.0...HEAD
+[0.71.0]: https://github.com/mobiusklein/mzdata/compare/v0.70.1...v0.71.0
 [0.70.1]: https://github.com/mobiusklein/mzdata/compare/v0.70.0...v0.70.1
 [0.70.0]: https://github.com/mobiusklein/mzdata/compare/v0.69.1...v0.70.0
 [0.69.1]: https://github.com/mobiusklein/mzdata/compare/v0.69.0...v0.69.1
