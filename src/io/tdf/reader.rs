@@ -1258,6 +1258,7 @@ impl<
         self,
     ) -> Result<Self::IonMobilityFrameSource<CF, DF>, crate::io::IntoIonMobilityFrameSourceError>
     {
+        let export_models_as_params = self.export_models_as_params();
         let view = self.into_frame_reader();
         Ok(TDFFrameReaderType {
             tdf_reader: view.tdf_reader,
@@ -1274,7 +1275,7 @@ impl<
             acquisition_modes: view.acquisition_modes,
             _c: PhantomData,
             _d: PhantomData,
-            export_models_as_params: false,
+            export_models_as_params,
         })
     }
 }
