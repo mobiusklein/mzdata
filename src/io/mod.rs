@@ -50,7 +50,8 @@ pub use crate::io::traits::{
     RandomAccessIonMobilityFrameGroupingIterator, RandomAccessIonMobilityFrameIterator,
     RandomAccessSpectrumGroupingIterator, RandomAccessSpectrumIterator, RandomAccessSpectrumSource,
     SpectrumAccessError, SpectrumGrouping, SpectrumIterator, SpectrumReceiver, SpectrumSource,
-    SpectrumSourceWithMetadata, SpectrumWriter, StreamingSpectrumIterator,
+    SpectrumSourceWithMetadata, SpectrumWriter, StreamingSpectrumIterator, DetailLevelGuard,
+    ResetGuard,
 };
 
 #[cfg(feature = "async_partial")]
