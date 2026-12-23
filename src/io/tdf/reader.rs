@@ -793,6 +793,18 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
         Ok(handle)
     }
 
+    /// Borrow the underlying timsrust reader for uncalibrated TOF indices,
+    /// integer intensities and scan offsets. Its zero-based positions refer
+    /// to physical frames, not the window entries in this reader's index.
+    pub fn raw_frame_reader(&self) -> &timsrust::readers::FrameReader {
+        &self.frame_reader
+    }
+
+    /// Borrow the acquisition metadata used by the underlying timsrust reader.
+    pub fn raw_metadata(&self) -> &timsrust::Metadata {
+        &self.metadata
+    }
+
     /// Get immutable access to the collection of calibration models for m/z and ion mobility
     pub fn calibration_models(&self) -> &CalibrationParameters {
         &self.calibration_models
