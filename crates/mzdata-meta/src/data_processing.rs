@@ -59,21 +59,47 @@ pub struct DataProcessing {
     pub methods: Vec<ProcessingMethod>,
 }
 
+impl IntoIterator for DataProcessing {
+    type Item = ProcessingMethod;
+
+    type IntoIter = std::vec::IntoIter<ProcessingMethod>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.methods.into_iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a DataProcessing {
+    type Item = &'a ProcessingMethod;
+
+    type IntoIter = std::slice::Iter<'a, ProcessingMethod>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
 impl_param_described!(ProcessingMethod);
 
 impl DataProcessing {
-    pub fn push(&mut self, method: ProcessingMethod) {
+    /// Add a new [`ProcessingMethod`] to this processing pipeline. Its [`ProcessingMethod::order`] is set
+    /// to the highest value of `order` in this pipeline plus one.
+    pub fn push(&mut self, mut method: ProcessingMethod) {
+        method.order = self.highest_order() + 1;
         self.methods.push(method)
     }
 
+    /// Iterate over [`ProcessingMethod`]s in this pipeline
     pub fn iter(&self) -> std::slice::Iter<'_, ProcessingMethod> {
         self.methods.iter()
     }
 
+    /// Iterate over [`ProcessingMethod`]s in this pipeline, mutably
     pub fn iter_mut(&mut self) -> std::slice::IterMut<'_, ProcessingMethod> {
         self.methods.iter_mut()
     }
 
+    /// The number of steps in this pipeline
     pub fn len(&self) -> usize {
         self.methods.len()
     }
@@ -82,6 +108,7 @@ impl DataProcessing {
         self.methods.is_empty()
     }
 
+    /// Find the highest [`ProcessingMethod::order`] in this pipeline
     pub fn highest_order(&self) -> i8 {
         self.iter().map(|p| p.order).max().unwrap_or_default()
     }

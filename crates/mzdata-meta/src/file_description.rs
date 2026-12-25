@@ -98,6 +98,8 @@ impl FileDescription {
 
 impl_param_described!(SourceFile);
 
+impl FindTerm for FileDescription {}
+
 impl ParamDescribed for FileDescription {
     fn params(&self) -> &[Param] {
         &self.contents
