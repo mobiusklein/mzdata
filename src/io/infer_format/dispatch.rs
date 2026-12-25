@@ -1327,7 +1327,9 @@ impl<R: io::Read + io::Seek, C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mas
             IMMZReaderType::MzML(reader) => reader.discover_spectrum_arrays(),
             #[cfg(feature = "mzmlb")]
             IMMZReaderType::MzMLb(reader) => None,
+            #[cfg(feature = "bruker_tdf")]
             IMMZReaderType::BrukerTDF(reader, _) => reader.discover_spectrum_arrays(),
+            #[cfg(feature = "imzml")]
             IMMZReaderType::IMzML(reader) => reader.discover_spectrum_arrays(),
             IMMZReaderType::Unknown(_) => None,
         }
@@ -1339,7 +1341,9 @@ impl<R: io::Read + io::Seek, C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mas
             IMMZReaderType::MzML(reader) => reader.discover_chromatogram_arrays(),
             #[cfg(feature = "mzmlb")]
             IMMZReaderType::MzMLb(reader) => None,
+            #[cfg(feature = "bruker_tdf")]
             IMMZReaderType::BrukerTDF(reader, _) => reader.discover_chromatogram_arrays(),
+            #[cfg(feature = "imzml")]
             IMMZReaderType::IMzML(reader) => reader.discover_chromatogram_arrays(),
             IMMZReaderType::Unknown(_) => None,
         }
