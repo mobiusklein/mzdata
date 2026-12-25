@@ -251,10 +251,10 @@ impl<
         })
         .await
         .unwrap();
+        self.inner = Some(inner);
         if let Some(e) = spec {
             return Err(e);
         }
-        self.inner = Some(inner);
         Ok(self)
     }
 
@@ -267,10 +267,10 @@ impl<
         })
         .await
         .unwrap();
+        self.inner = Some(inner);
         if let Some(e) = spec {
             return Err(e);
         }
-        self.inner = Some(inner);
         Ok(self)
     }
 
@@ -283,10 +283,10 @@ impl<
         })
         .await
         .unwrap();
+        self.inner = Some(inner);
         if let Some(e) = spec {
             return Err(e);
         }
-        self.inner = Some(inner);
         Ok(self)
     }
 }

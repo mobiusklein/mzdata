@@ -22,23 +22,15 @@ use thiserror::Error;
 
 use crate::{
     io::{
-        mzml::reading_shared::tag_to_state, utils::DetailLevel, Generic3DIonMobilityFrameSource,
-        IntoIonMobilityFrameSource,
-    },
-    meta::{
+        Generic3DIonMobilityFrameSource, IntoIonMobilityFrameSource, mzml::reading_shared::{ArrayTypesCollector, tag_to_state}, traits::ArrayTypeDiscovery, utils::DetailLevel,
+    }, meta::{
         DataProcessing, DissociationEnergyTerm, FileDescription, InstrumentConfiguration,
         MSDataFileMetadata, MassSpectrometryRun, Sample, ScanSettings, Software,
-    },
-    params::{Param, ParamList, Unit},
-    prelude::{ParamLike, *},
-    spectrum::{
-        bindata::{
+    }, params::{Param, ParamList, Unit}, prelude::{ParamLike, *}, spectrum::{
+        Chromatogram, ChromatogramLike, HasIonMobility, bindata::{
             ArrayType, BinaryArrayMap, BinaryCompressionType, BinaryDataArrayType,
             BuildArrayMapFrom, BuildFromArrayMap, DataArray,
-        },
-        scan_properties::*,
-        spectrum_types::{CentroidSpectrumType, MultiLayerSpectrum, RawSpectrum, Spectrum},
-        Chromatogram, ChromatogramLike, HasIonMobility,
+        }, scan_properties::*, spectrum_types::{CentroidSpectrumType, MultiLayerSpectrum, RawSpectrum, Spectrum},
     },
 };
 
@@ -2037,6 +2029,70 @@ impl<
     pub fn iter_chromatograms(&mut self) -> ChromatogramIter<'_, R, C, D> {
         ChromatogramIter::new(self)
     }
+
+    pub fn parse_array_types(&mut self) -> Result<ArrayTypesCollector, MzMLParserError> {
+        let pos = self.stream_position().map_err(|e| MzMLParserError::IOError(self.state, e))?;
+        let mut reader = Reader::from_reader(&mut self.handle);
+        reader.config_mut().trim_text(true);
+        let mut accumulator = ArrayTypesCollector::default();
+        let mut state = self.state;
+        loop {
+            match reader.read_event_into(&mut self.buffer) {
+                Ok(Event::Start(ref e)) => {
+                    state = accumulator.start_element(e, state)?;
+                },
+                Ok(Event::Empty(ref e)) => {
+                    accumulator.empty_element(
+                        e,
+                        state,
+                        reader.buffer_position() as usize
+                    )?;
+                }
+                Ok(Event::End(ref e)) => {
+                    let el = accumulator.end_element(e, state)?;
+                    match el {
+                        MzMLParserState::Run => {
+                            break;
+                        }
+                        _ => {}
+                    };
+                }
+                Ok(Event::Eof) => {
+                    break;
+                }
+                Ok(_) => {}
+                Err(ref err) => {
+                    match err {
+                        XMLError::IllFormed(quick_xml::errors::IllFormedError::MismatchedEndTag {
+                            expected,
+                            found: _found,
+                        }) => {
+                            if expected.is_empty() && state == MzMLParserState::Resume {
+                                continue;
+                            } else {
+                                self.error = Some(Box::new(MzMLParserError::IncompleteElementError(
+                                    String::from_utf8_lossy(&self.buffer).to_string(),
+                                    state,
+                                )));
+                                state = MzMLParserState::ParserError;
+                            }
+                        }
+                        _ => {
+                            self.error = Some(Box::new(MzMLParserError::IncompleteElementError(
+                                String::from_utf8_lossy(&self.buffer).to_string(),
+                                state,
+                            )));
+                            state = MzMLParserState::ParserError;
+                        }
+                    }
+                },
+            }
+            self.buffer.clear();
+        }
+        self.buffer.clear();
+        self.seek(SeekFrom::Start(pos)).map_err(|e| MzMLParserError::IOError(state, e))?;
+        Ok(accumulator)
+    }
 }
 
 impl<
@@ -2183,6 +2239,21 @@ impl<
             },
             None => Err(SpectrumAccessError::SpectrumNotFound),
         }
+    }
+}
+
+impl<
+        R: SeekRead,
+        C: CentroidLike + BuildFromArrayMap,
+        D: DeconvolutedCentroidLike + BuildFromArrayMap,
+    > ArrayTypeDiscovery for MzMLReaderType<R, C, D> {
+
+    fn discover_spectrum_arrays(&mut self) -> Option<HashMap<(ArrayType, Unit), usize>> {
+        self.parse_array_types().ok().map(|v| v.spectrum_counts)
+    }
+
+    fn discover_chromatogram_arrays(&mut self) -> Option<HashMap<(ArrayType, Unit), usize>> {
+        self.parse_array_types().ok().map(|v| v.chromatogrma_counts)
     }
 }
 
@@ -3239,6 +3310,20 @@ mod test {
         reader.reset();
         let spec2 = reader.iter().nth(10).unwrap();
         assert_eq!(spec.id(), spec2.id());
+        Ok(())
+    }
+
+    #[test_log::test]
+    fn test_array_collection() -> io::Result<()> {
+        let path = path::Path::new("./test/data/small.mzML");
+        let mut reader = MzMLReader::open_path(path)?;
+        let types = reader.parse_array_types()?;
+        assert_eq!(types.spectrum_counts.len(), 2);
+
+        let path = path::Path::new("./test/data/diaPASEF.mzML");
+        let mut reader = MzMLReader::open_path(path)?;
+        let types = reader.parse_array_types()?;
+        assert_eq!(types.spectrum_counts.len(), 3);
         Ok(())
     }
 

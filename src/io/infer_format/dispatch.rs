@@ -12,7 +12,7 @@ use crate::{io::{Generic3DIonMobilityFrameSource,
     PreBufferedStream,
     RandomAccessIonMobilityFrameIterator},
     spectrum::MultiLayerIonMobilityFrame};
-use crate::{io::{traits::{MZFileReader, RandomAccessSpectrumIterator, SpectrumSource}, MemorySpectrumSource, RestartableGzDecoder}, meta::FileMetadataConfig, prelude::SeekRead};
+use crate::{io::{MemorySpectrumSource, RestartableGzDecoder, traits::{ArrayTypeDiscovery, MZFileReader, RandomAccessSpectrumIterator, SpectrumSource}}, meta::FileMetadataConfig, prelude::SeekRead};
 #[cfg(feature = "mzmlb")]
 pub use crate::io::mzmlb::MzMLbReaderType;
 
@@ -70,6 +70,44 @@ pub enum MZReaderType<
     #[cfg(feature = "bruker_tdf")]
     BrukerTDF(TDFSpectrumReaderType<Feature<MZ, IonMobility>, ChargedFeature<Mass, IonMobility>, C, D>),
     Unknown(Box<dyn SpectrumSourceWithMetadata<C, D, MultiLayerSpectrum<C, D>> + Send + Sync>, PhantomData<R>),
+}
+
+impl<R: io::Read + io::Seek, C: CentroidLike + From<CentroidPeak> + BuildFromArrayMap, D: DeconvolutedCentroidLike + From<DeconvolutedPeak> + BuildFromArrayMap> ArrayTypeDiscovery for MZReaderType<R, C, D> {
+    fn discover_spectrum_arrays(&mut self) -> Option<std::collections::HashMap<(mzdata_bindata::ArrayType, mzdata_param::Unit), usize>> {
+        match self {
+            #[cfg(feature = "mzml")]
+            MZReaderType::MzML(reader) => reader.discover_spectrum_arrays(),
+            #[cfg(feature = "mgf")]
+            MZReaderType::MGF(reader) => reader.discover_spectrum_arrays(),
+            #[cfg(feature = "thermo")]
+            MZReaderType::ThermoRaw(reader) => reader.discover_spectrum_arrays(),
+            #[cfg(feature = "imzml")]
+            MZReaderType::IMzML(reader) => reader.discover_spectrum_arrays(),
+            #[cfg(feature = "bruker_tdf")]
+            MZReaderType::BrukerTDF(reader) => reader.discover_spectrum_arrays(),
+            #[cfg(feature = "mzmlb")]
+            MzMLb(_reader) => None,
+            MZReaderType::Unknown(_reader, _phantom_data) => None,
+        }
+    }
+
+    fn discover_chromatogram_arrays(&mut self) -> Option<std::collections::HashMap<(mzdata_bindata::ArrayType, mzdata_param::Unit), usize>> {
+        match self {
+            #[cfg(feature = "mzml")]
+            MZReaderType::MzML(reader) => reader.discover_chromatogram_arrays(),
+            #[cfg(feature = "mgf")]
+            MZReaderType::MGF(reader) => reader.discover_chromatogram_arrays(),
+            #[cfg(feature = "thermo")]
+            MZReaderType::ThermoRaw(reader) => reader.discover_chromatogram_arrays(),
+            #[cfg(feature = "imzml")]
+            MZReaderType::IMzML(reader) => reader.discover_chromatogram_arrays(),
+            #[cfg(feature = "bruker_tdf")]
+            MZReaderType::BrukerTDF(reader) => reader.discover_chromatogram_arrays(),
+            #[cfg(feature = "mzmlb")]
+            MzMLb(_reader) => None,
+            MZReaderType::Unknown(_reader, _phantom_data) => None,
+        }
+    }
 }
 
 impl<
@@ -182,7 +220,7 @@ impl<
 
     /// See [`MZReaderType::open_read_generic`]
     pub fn from_read_generic(self, source: Box<dyn io::Read>) -> io::Result<StreamingSpectrumIterator<C, D, MultiLayerSpectrum<C, D>, MZReaderType<PreBufferedStream<Box<dyn io::Read>>, C, D>>> {
-        MZReaderType::<PreBufferedStream<fs::File>, C, D>::open_read_generic(source).map(| mut this| { this.set_detail_level(self.detail_level); this })
+        MZReaderType::open_read_generic(source).map(| mut this| { this.set_detail_level(self.detail_level); this })
     }
 
     /// Create a "reader" from an existing collection of spectra in memory.
@@ -495,22 +533,6 @@ impl<R: io::Read,
         MZReaderType::create_from_prebuffered_reader(stream, fmt)
     }
 
-    /// Create a reader from a type that supports [`io::Read`] generic over gzipped
-    /// compression, at the cost of another layer of indirection.
-    ///
-    /// See [`MZReaderType::open_read`] for more details.
-    pub fn open_read_generic(stream: Box<dyn io::Read>) -> io::Result<StreamingSpectrumIterator<C, D, MultiLayerSpectrum<C, D>, MZReaderType<PreBufferedStream<Box<dyn io::Read>>, C, D>>> {
-        let mut stream = PreBufferedStream::new(stream)?;
-        let (fmt, gzipped) = infer_from_stream(&mut stream)?;
-        if gzipped {
-            let decoder = Box::new(GzDecoder::new(stream)) as Box<dyn io::Read>;
-            let mut stream = PreBufferedStream::new(decoder)?;
-            MZReaderType::create_from_prebuffered_reader(stream, fmt)
-        } else {
-            MZReaderType::create_from_prebuffered_reader(stream, fmt)
-        }
-    }
-
     /// See [`MZReaderType::open_read`].
     ///
     /// This function lets the caller specify the prebuffering size for files with large
@@ -525,6 +547,28 @@ impl<R: io::Read,
 
         MZReaderType::create_from_prebuffered_reader(stream, fmt)
     }
+}
+
+
+impl<C: CentroidLike + From<CentroidPeak> + BuildFromArrayMap,
+     D: DeconvolutedCentroidLike + From<DeconvolutedPeak> + BuildFromArrayMap> MZReaderType<PreBufferedStream<Box<dyn io::Read>>, C, D> {
+
+    /// Create a reader from a type that supports [`io::Read`] generic over gzipped
+    /// compression, at the cost of another layer of indirection.
+    ///
+    /// See [`MZReaderType::open_read`] for more details.
+    pub fn open_read_generic(stream: Box<dyn io::Read>) -> io::Result<StreamingSpectrumIterator<C, D, MultiLayerSpectrum<C, D>, MZReaderType<PreBufferedStream<Box<dyn io::Read>>, C, D>>> {
+        let mut stream = PreBufferedStream::new(stream)?;
+        let (fmt, gzipped) = infer_from_stream(&mut stream)?;
+        if gzipped {
+            let decoder = Box::new(GzDecoder::new(stream)) as Box<dyn io::Read>;
+            let stream = PreBufferedStream::new(decoder)?;
+            MZReaderType::create_from_prebuffered_reader(stream, fmt)
+        } else {
+            MZReaderType::create_from_prebuffered_reader(stream, fmt)
+        }
+    }
+
 }
 
 /// A specialization of [`MZReaderType`] for the default peak types, for common use. The preferred means
@@ -1274,6 +1318,32 @@ pub enum IMMZReaderType<
     #[cfg(feature = "imzml")]
     IMzML(Generic3DIonMobilityFrameSource<CP, DP, ImzMLReaderType<fs::File, fs::File, CP, DP>, C, D>),
     Unknown(PhantomData<(R, C, D, CP, DP)>)
+}
+
+impl<R: io::Read + io::Seek, C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownCharge, CP: CentroidLike + From<CentroidPeak> + BuildFromArrayMap, DP: DeconvolutedCentroidLike + From<DeconvolutedPeak> + BuildFromArrayMap> ArrayTypeDiscovery for IMMZReaderType<R, C, D, CP, DP> {
+    fn discover_spectrum_arrays(&mut self) -> Option<std::collections::HashMap<(mzdata_bindata::ArrayType, mzdata_param::Unit), usize>> {
+        match self {
+            #[cfg(feature = "mzml")]
+            IMMZReaderType::MzML(reader) => reader.discover_spectrum_arrays(),
+            #[cfg(feature = "mzmlb")]
+            IMMZReaderType::MzMLb(reader) => None,
+            IMMZReaderType::BrukerTDF(reader, _) => reader.discover_spectrum_arrays(),
+            IMMZReaderType::IMzML(reader) => reader.discover_spectrum_arrays(),
+            IMMZReaderType::Unknown(_) => None,
+        }
+    }
+
+    fn discover_chromatogram_arrays(&mut self) -> Option<std::collections::HashMap<(mzdata_bindata::ArrayType, mzdata_param::Unit), usize>> {
+        match self {
+            #[cfg(feature = "mzml")]
+            IMMZReaderType::MzML(reader) => reader.discover_chromatogram_arrays(),
+            #[cfg(feature = "mzmlb")]
+            IMMZReaderType::MzMLb(reader) => None,
+            IMMZReaderType::BrukerTDF(reader, _) => reader.discover_chromatogram_arrays(),
+            IMMZReaderType::IMzML(reader) => reader.discover_chromatogram_arrays(),
+            IMMZReaderType::Unknown(_) => None,
+        }
+    }
 }
 
 

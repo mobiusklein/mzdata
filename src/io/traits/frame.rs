@@ -10,8 +10,8 @@ use mzpeaks::{
     CentroidLike, DeconvolutedCentroidLike, IonMobility, KnownCharge, Mass, MZ,
 };
 
-use crate::spectrum::spectrum_types::MultiLayerSpectrum;
 use crate::spectrum::{IonMobilityFrameLike, MultiLayerIonMobilityFrame};
+use crate::{io::traits::ArrayTypeDiscovery, spectrum::spectrum_types::MultiLayerSpectrum};
 use crate::{io::ChromatogramSource, spectrum::group::IonMobilityFrameGroupingIterator};
 use crate::{
     io::{DetailLevel, OffsetIndex},
@@ -366,6 +366,31 @@ pub struct Generic3DIonMobilityFrameSource<
     _dp: PhantomData<DP>,
     _c: PhantomData<C>,
     _d: PhantomData<D>,
+}
+
+impl<
+        CP: CentroidLike,
+        DP: DeconvolutedCentroidLike,
+        R: SpectrumSource<CP, DP, MultiLayerSpectrum<CP, DP>>,
+        C: FeatureLike<MZ, IonMobility>,
+        D: FeatureLike<Mass, IonMobility> + KnownCharge,
+    > ArrayTypeDiscovery for Generic3DIonMobilityFrameSource<CP, DP, R, C, D>
+where
+    R: ArrayTypeDiscovery,
+{
+    fn discover_spectrum_arrays(
+        &mut self,
+    ) -> Option<std::collections::HashMap<(mzdata_bindata::ArrayType, mzdata_param::Unit), usize>>
+    {
+        self.source.discover_spectrum_arrays()
+    }
+
+    fn discover_chromatogram_arrays(
+        &mut self,
+    ) -> Option<std::collections::HashMap<(mzdata_bindata::ArrayType, mzdata_param::Unit), usize>>
+    {
+        self.source.discover_chromatogram_arrays()
+    }
 }
 
 /// Generic3DIonMobilityFrameSource implements [`ChromatogramSource`] if its source does
@@ -843,8 +868,35 @@ impl<
         R: SpectrumSource<CP, DP, MultiLayerSpectrum<CP, DP>>,
         C: FeatureLike<MZ, IonMobility>,
         D: FeatureLike<Mass, IonMobility> + KnownCharge,
+    > ArrayTypeDiscovery for BorrowedGeneric3DIonMobilityFrameSource<'a, CP, DP, R, C, D>
+where
+    R: ArrayTypeDiscovery,
+{
+    fn discover_spectrum_arrays(
+        &mut self,
+    ) -> Option<std::collections::HashMap<(mzdata_bindata::ArrayType, mzdata_param::Unit), usize>>
+    {
+        self.source.discover_spectrum_arrays()
+    }
+
+    fn discover_chromatogram_arrays(
+        &mut self,
+    ) -> Option<std::collections::HashMap<(mzdata_bindata::ArrayType, mzdata_param::Unit), usize>>
+    {
+        self.source.discover_chromatogram_arrays()
+    }
+}
+
+impl<
+        'a,
+        CP: CentroidLike,
+        DP: DeconvolutedCentroidLike,
+        R: SpectrumSource<CP, DP, MultiLayerSpectrum<CP, DP>>,
+        C: FeatureLike<MZ, IonMobility>,
+        D: FeatureLike<Mass, IonMobility> + KnownCharge,
     > ChromatogramSource for BorrowedGeneric3DIonMobilityFrameSource<'a, CP, DP, R, C, D>
-    where R: ChromatogramSource
+where
+    R: ChromatogramSource,
 {
     fn get_chromatogram_by_id(&mut self, id: &str) -> Option<mzdata_spectrum::Chromatogram> {
         self.source.get_chromatogram_by_id(id)

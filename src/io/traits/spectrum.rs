@@ -6,6 +6,8 @@ use std::{fs, io, path};
 
 
 use log::warn;
+use mzdata_bindata::ArrayType;
+use mzdata_param::Unit;
 use mzpeaks::{CentroidLike, CentroidPeak, DeconvolutedCentroidLike, DeconvolutedPeak};
 use thiserror::Error;
 
@@ -409,6 +411,25 @@ pub trait MZFileReader<
 
     /// Given a regular file, construct a new instance without indexing.
     fn open_file(source: fs::File) -> io::Result<Self>;
+}
+
+/// A helper to *suggest* which kinds of [`ArrayType`] are available from a data source.
+///
+/// The values are not intended to be exhaustive, only a hint to consumers about what is
+/// present for some entries. For some formats, it is not possible to be exhaustive without
+/// completely parsing the entire file, which is costly. The associated count for each instance
+/// are not guaranteed to be materialized counts for every instance.
+///
+/// These methods may return `None`, which doesn't indicate the absence of the type of observation.
+///
+/// Finally, data sources may change what types they report depending upon what other settings they
+/// carry. This allows them to make choices about what expensive operations are needed to answer the
+/// question based upon what the user has already asked for.
+pub trait ArrayTypeDiscovery {
+    /// The types of arrays associated with spectra.
+    fn discover_spectrum_arrays(&mut self) -> Option<HashMap<(ArrayType, Unit), usize>>;
+    /// The types of arrays associated with chromatograms and trend over time data.
+    fn discover_chromatogram_arrays(&mut self) -> Option<HashMap<(ArrayType, Unit), usize>>;
 }
 
 /// Errors that may occur when reading a spectrum from a [`RandomAccessSpectrumIterator`]

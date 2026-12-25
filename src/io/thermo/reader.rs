@@ -4,8 +4,9 @@ use log::{debug, warn};
 
 use crate::{
     io::{
-        traits::ChromatogramSource, utils::checksum_file, DetailLevel,
-        Generic3DIonMobilityFrameSource, OffsetIndex,
+        traits::{ArrayTypeDiscovery, ChromatogramSource},
+        utils::checksum_file,
+        DetailLevel, Generic3DIonMobilityFrameSource, OffsetIndex,
     },
     meta::{
         Component, ComponentType, DataProcessing, DetectorTypeTerm, DissociationMethodTerm,
@@ -121,9 +122,9 @@ pub(crate) mod sealed {
         pub(crate) handle: RawFileReader,
         pub(crate) index: usize,
         pub(crate) spectrum_index: OffsetIndex,
+        pub(crate) components_to_instrument_id: HashMap<MassAnalyzer, u32>,
         pub(crate) file_description: FileDescription,
         pub(crate) instrument_configurations: HashMap<u32, InstrumentConfiguration>,
-        pub(crate) components_to_instrument_id: HashMap<MassAnalyzer, u32>,
         pub(crate) softwares: Vec<Software>,
         pub(crate) samples: Vec<Sample>,
         pub(crate) data_processings: Vec<DataProcessing>,
@@ -1566,6 +1567,37 @@ impl<C: CentroidLike + From<CentroidPeak>, D: DeconvolutedCentroidLike> Chromato
 
     fn count_chromatograms(&self) -> usize {
         2
+    }
+}
+
+impl<C: CentroidLike + From<CentroidPeak>, D: DeconvolutedCentroidLike> ArrayTypeDiscovery
+    for ThermoRawReaderType<C, D>
+{
+    fn discover_spectrum_arrays(&mut self) -> Option<HashMap<(ArrayType, Unit), usize>> {
+        let mut ct: HashMap<(ArrayType, Unit), usize> = [
+            ((ArrayType::MZArray, Unit::MZ), 1),
+            ((ArrayType::IntensityArray, Unit::DetectorCounts), 1),
+        ]
+        .into_iter()
+        .collect();
+
+        if self.get_load_extended_spectrum_data() {
+            ct.insert((ArrayType::SignalToNoiseArray, Unit::Unknown), 1);
+            ct.insert((ArrayType::BaselineArray, Unit::Unknown), 1);
+            ct.insert((ArrayType::ChargeArray, Unit::Unknown), 1);
+            if self.instrument_configurations().values().any(|c| {
+                c.mass_analyzers()
+                    .any(|v| v.mass_analyzer() == Some(MassAnalyzerTerm::Orbitrap))
+            }) {
+                ct.insert((ArrayType::ResolutionArray, Unit::Unknown), 1);
+            }
+        }
+
+        Some(ct)
+    }
+
+    fn discover_chromatogram_arrays(&mut self) -> Option<HashMap<(ArrayType, Unit), usize>> {
+        None
     }
 }
 

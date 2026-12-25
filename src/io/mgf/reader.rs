@@ -8,7 +8,9 @@ use std::{
 };
 
 use log::warn;
+use mzdata_bindata::ArrayType;
 use mzdata_meta::FileMetadataConfig;
+use mzdata_param::Unit;
 use thiserror::Error;
 
 use mzpeaks::{CentroidLike, CentroidPeak, DeconvolutedCentroidLike, DeconvolutedPeak};
@@ -23,9 +25,10 @@ use super::super::{
 };
 
 use crate::{
-    meta::{
-        FileDescription, MSDataFileMetadata,
-    }, params::Value, prelude::SpectrumLike
+    io::traits::ArrayTypeDiscovery,
+    meta::{FileDescription, MSDataFileMetadata},
+    params::Value,
+    prelude::SpectrumLike,
 };
 
 use crate::params::{ControlledVocabulary, Param, ParamDescribed};
@@ -229,7 +232,6 @@ impl MGFTitleParsing for DefaultTitleParser {
     }
 }
 
-
 /// A title parser that recognizes the default Trans-Proteomics Pipeline (TPP) title
 /// format: `<RunId>.<ScanNumber1>.<ScanNumber2>.<ChargeState> File:"<^SourcePath>", NativeID:"<^Id>"`
 ///
@@ -301,7 +303,6 @@ impl MGFTitleParsing for TPPTitleParser {
     }
 }
 
-
 /// A strategy for deciding how to index an MGF file.
 pub trait MGFIndexing: Send + Sync {
     /// Check if this scan header is to be indexed
@@ -338,7 +339,6 @@ impl MGFIndexing for ScansIndexing {
     }
 }
 
-
 /// Indexing strategy for an MGF using the `TITLE` scan header, parsed
 /// according to the Trans-Proteomics Pipeline notation's `NativeID`
 /// component.
@@ -367,7 +367,6 @@ impl MGFIndexing for TPPTitleParsingNativeIDIndexing {
     }
 }
 
-
 /// Indexing strategy for an MGF using the `TITLE` scan header, parsed
 /// according to the Trans-Proteomics Pipeline notation's `ScanNumber1`
 /// component.
@@ -395,7 +394,6 @@ impl MGFIndexing for TPPTitleParsingScanNumberIndexing {
         }
     }
 }
-
 
 /// An MGF (Mascot Generic Format) file parser that supports iteration and random access.
 /// The parser produces [`Spectrum`](crate::spectrum::Spectrum) instances. These may be
@@ -568,8 +566,9 @@ pub(crate) trait MGFLineParsing<
                     }
                     if let Some(ion) = builder
                         .description
-                        .precursor.last_mut().and_then(|v| v.iter_mut().last())
-
+                        .precursor
+                        .last_mut()
+                        .and_then(|v| v.iter_mut().last())
                     {
                         if ion.charge.is_none() {
                             ion.charge = builder.precursor_charge
@@ -824,7 +823,6 @@ impl<
         fd
     }
 
-
     /// Get the current indexing strategy implementing [`MGFIndexing`]
     #[allow(clippy::borrowed_box)]
     pub fn indexer(&self) -> &Box<dyn MGFIndexing> {
@@ -886,7 +884,6 @@ impl<
         reader.build_index();
         reader
     }
-
 
     /// Construct a new [`MGFReaderType`] and build an offset index
     /// using [`Self::build_index`] using the specified indexer.
@@ -1013,8 +1010,35 @@ impl<
     }
 
     fn set_index(&mut self, index: OffsetIndex) {
-        self.file_metadata.set_spectrum_count_hint(Some(index.len() as u64));
+        self.file_metadata
+            .set_spectrum_count_hint(Some(index.len() as u64));
         self.index = index;
+    }
+}
+
+impl<
+        R: SeekRead,
+        C: CentroidLike + From<CentroidPeak>,
+        D: DeconvolutedCentroidLike + From<DeconvolutedPeak>,
+    > ArrayTypeDiscovery for MGFReaderType<R, C, D>
+{
+    fn discover_spectrum_arrays(
+        &mut self,
+    ) -> Option<HashMap<(mzdata_bindata::ArrayType, mzdata_param::Unit), usize>> {
+        Some(
+            [
+                ((ArrayType::MZArray, Unit::MZ), 1),
+                ((ArrayType::IntensityArray, Unit::DetectorCounts), 1),
+            ]
+            .into_iter()
+            .collect(),
+        )
+    }
+
+    fn discover_chromatogram_arrays(
+        &mut self,
+    ) -> Option<HashMap<(mzdata_bindata::ArrayType, mzdata_param::Unit), usize>> {
+        None
     }
 }
 
@@ -1055,7 +1079,9 @@ impl<
     }
 
     fn start_from_time(&mut self, time: f64) -> Result<&mut Self, SpectrumAccessError> {
-        let scan = self.with_detail_level(DetailLevel::MetadataOnly).get_spectrum_by_time(time);
+        let scan = self
+            .with_detail_level(DetailLevel::MetadataOnly)
+            .get_spectrum_by_time(time);
         let index = match scan {
             Some(scan) => scan.index(),
             None => return Err(SpectrumAccessError::SpectrumNotFound),

@@ -21,9 +21,8 @@ use filename;
 use crate::{
     io::{
         Generic3DIonMobilityFrameSource, OffsetIndex, mzml::{
-            CVParamParse, EntryType, FileMetadataBuilder, IncrementingIdMap, MzMLParserError,
-            MzMLParserState, MzMLSAX, MzMLSpectrumBuilder, ParserResult, SpectrumBuilding,
-        }, utils::DetailLevel,
+            ArrayTypesCollector, CVParamParse, EntryType, FileMetadataBuilder, IncrementingIdMap, MzMLParserError, MzMLParserState, MzMLSAX, MzMLSpectrumBuilder, ParserResult, SpectrumBuilding,
+        }, traits::ArrayTypeDiscovery, utils::DetailLevel,
     }, meta::MassSpectrometryRun, params::{ControlledVocabulary, Param, ParamValue}, prelude::*, spectrum::{
         Chromatogram, IsolationWindow, Precursor, ScanWindow, SelectedIon, bindata::{ArrayType, BinaryCompressionType, BuildFromArrayMap}, spectrum_types::MultiLayerSpectrum,
     },
@@ -547,6 +546,16 @@ pub struct ImzMLReaderType<
     deconvoluted_type: PhantomData<D>,
 
     pub imzml_metadata: ImzMLFileMetadata,
+}
+
+impl<R: Read + Seek, S: Read + Seek, C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFromArrayMap> ArrayTypeDiscovery for ImzMLReaderType<R, S, C, D> {
+    fn discover_spectrum_arrays(&mut self) -> Option<HashMap<(ArrayType, mzdata_param::Unit), usize>> {
+        Some(self.parse_array_types().ok()?.spectrum_counts)
+    }
+
+    fn discover_chromatogram_arrays(&mut self) -> Option<HashMap<(ArrayType, mzdata_param::Unit), usize>> {
+        Some(self.parse_array_types().ok()?.chromatogrma_counts)
+    }
 }
 
 impl<
@@ -1227,6 +1236,70 @@ impl<
 
     pub fn iter_chromatograms(&mut self) -> ChromatogramIter<'_, R, S, C, D> {
         ChromatogramIter::new(self)
+    }
+
+    pub fn parse_array_types(&mut self) -> Result<ArrayTypesCollector, MzMLParserError> {
+        let pos = self.stream_position().map_err(|e| MzMLParserError::IOError(self.state, e))?;
+        let mut reader = Reader::from_reader(&mut self.handle);
+        reader.config_mut().trim_text(true);
+        let mut accumulator = ArrayTypesCollector::default();
+        let mut state = self.state;
+        loop {
+            match reader.read_event_into(&mut self.buffer) {
+                Ok(Event::Start(ref e)) => {
+                    state = accumulator.start_element(e, state)?;
+                },
+                Ok(Event::Empty(ref e)) => {
+                    accumulator.empty_element(
+                        e,
+                        state,
+                        reader.buffer_position() as usize
+                    )?;
+                }
+                Ok(Event::End(ref e)) => {
+                    let el = accumulator.end_element(e, state)?;
+                    match el {
+                        MzMLParserState::Run => {
+                            break;
+                        }
+                        _ => {}
+                    };
+                }
+                Ok(Event::Eof) => {
+                    break;
+                }
+                Ok(_) => {}
+                Err(ref err) => {
+                    match err {
+                        XMLError::IllFormed(quick_xml::errors::IllFormedError::MismatchedEndTag {
+                            expected,
+                            found: _found,
+                        }) => {
+                            if expected.is_empty() && state == MzMLParserState::Resume {
+                                continue;
+                            } else {
+                                self.error = Some(Box::new(MzMLParserError::IncompleteElementError(
+                                    String::from_utf8_lossy(&self.buffer).to_string(),
+                                    state,
+                                )));
+                                state = MzMLParserState::ParserError;
+                            }
+                        }
+                        _ => {
+                            self.error = Some(Box::new(MzMLParserError::IncompleteElementError(
+                                String::from_utf8_lossy(&self.buffer).to_string(),
+                                state,
+                            )));
+                            state = MzMLParserState::ParserError;
+                        }
+                    }
+                },
+            }
+            self.buffer.clear();
+        }
+        self.buffer.clear();
+        self.seek(SeekFrom::Start(pos)).map_err(|e| MzMLParserError::IOError(state, e))?;
+        Ok(accumulator)
     }
 }
 

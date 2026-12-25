@@ -4,7 +4,7 @@ pub use crate::io::traits::{
     MZFileReader, RandomAccessIonMobilityFrameGroupingIterator,
     RandomAccessIonMobilityFrameIterator, RandomAccessSpectrumGroupingIterator,
     RandomAccessSpectrumIterator, RandomAccessSpectrumSource as _, SeekRead, SpectrumAccessError,
-    SpectrumSource, SpectrumSourceWithMetadata as _, SpectrumWriter,
+    SpectrumSource, SpectrumSourceWithMetadata as _, SpectrumWriter, ArrayTypeDiscovery,
 };
 
 pub use crate::io::_SourceFileExt;

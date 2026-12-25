@@ -278,7 +278,7 @@ mod test {
             }
             let source = Box::new(io::Cursor::new(input));
             check(
-                MZReader::<crate::io::PreBufferedStream<fs::File>>::open_read_generic(source)?,
+                MZReader::open_read_generic(source)?,
                 crate::MzMLReader::new(io::Cursor::new(decoded)),
             );
         }

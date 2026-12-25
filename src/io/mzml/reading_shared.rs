@@ -5,6 +5,7 @@ use std::{io, mem};
 
 use jiff::Timestamp;
 use log::warn;
+use mzdata_bindata::BinaryDataArrayType;
 use mzdata_meta::{FileMetadataConfig, MassSpectrometryRun};
 use quick_xml::events::{BytesEnd, BytesStart, BytesText};
 use quick_xml::Error as XMLError;
@@ -642,6 +643,86 @@ impl IndexedMzMLIndexExtractor {
             }
             _ => {}
         }
+        Ok(state)
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct ArrayTypesCollector {
+    pub spectrum_counts: HashMap<(ArrayType, Unit), usize>,
+    pub chromatogrma_counts: HashMap<(ArrayType, Unit), usize>,
+    current_array_type: Option<ArrayType>,
+    current_array_unit: Unit,
+    current_data_type: Option<BinaryDataArrayType>,
+    state: EntryType,
+    in_array: bool,
+}
+
+impl XMLParseBase for ArrayTypesCollector {}
+impl CVParamParse for ArrayTypesCollector {}
+
+impl MzMLSAX for ArrayTypesCollector {
+    fn start_element(&mut self, event: &BytesStart, state: MzMLParserState) -> ParserResult {
+        let next_elt = tag_to_state(event.name().as_ref());
+        if let Some(next_elt) = next_elt {
+            match next_elt {
+                MzMLParserState::BinaryDataArray => self.in_array = true,
+                MzMLParserState::Spectrum => self.state = EntryType::Spectrum,
+                MzMLParserState::Chromatogram => self.state = EntryType::Chromatogram,
+                _ => {}
+            }
+            Ok(next_elt)
+        } else {
+            Ok(state)
+        }
+    }
+
+    fn empty_element(
+        &mut self,
+        event: &BytesStart,
+        state: MzMLParserState,
+        reader_position: usize,
+    ) -> ParserResult {
+        if self.in_array {
+            let param = Self::handle_param_borrowed(event, reader_position, state)?;
+            if let Some(curie) = param.curie() {
+                if let Some(tp) = ArrayType::from_accession(curie) {
+                    self.current_array_type = Some(tp);
+                    self.current_array_unit = param.unit;
+                }
+                else if let Some(dt) = BinaryDataArrayType::from_accession(curie) {
+                    self.current_data_type = Some(dt);
+                }
+            }
+        }
+        Ok(state)
+    }
+
+    fn end_element(&mut self, event: &BytesEnd, state: MzMLParserState) -> ParserResult {
+        let last_elt = tag_to_state(event.name().as_ref());
+        if let Some(last_elt) = last_elt {
+            match last_elt {
+                MzMLParserState::BinaryDataArray => {
+                    if let Some(at) = self.current_array_type.take() {
+                        let store = match self.state {
+                            EntryType::Spectrum => &mut self.spectrum_counts,
+                            EntryType::Chromatogram => &mut self.chromatogrma_counts,
+                        };
+                        *store.entry((at, self.current_array_unit)).or_default() += 1;
+                    }
+                    self.current_array_type = None;
+                    self.current_array_unit = Unit::Unknown;
+                    self.in_array = false;
+                },
+                _ => {}
+            }
+            Ok(last_elt)
+        } else {
+            Ok(state)
+        }
+    }
+
+    fn text(&mut self, _event: &BytesText, state: MzMLParserState) -> ParserResult {
         Ok(state)
     }
 }

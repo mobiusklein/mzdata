@@ -8,6 +8,7 @@ pub use spectrum::{
     RandomAccessSpectrumIterator, RandomAccessSpectrumSource, SpectrumAccessError,
     SpectrumIterator, SpectrumReceiver, SpectrumSource,
     SpectrumSourceWithMetadata, SpectrumWriter, StreamingSpectrumIterator,
+    ArrayTypeDiscovery
 };
 pub use util::{DetailLevelGuard, SeekRead, ResetGuard};
 

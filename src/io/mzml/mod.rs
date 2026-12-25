@@ -24,7 +24,7 @@ mod async_reader;
 
 pub use reading_shared::{
     build_spectrum_index, CVParamParse, EntryType, FileMetadataBuilder, MzMLIndexingError,
-    MzMLParserError, MzMLParserState, MzMLSAX, XMLParseBase
+    MzMLParserError, MzMLParserState, MzMLSAX, XMLParseBase, ArrayTypesCollector,
 };
 
 /// Re-exporting [`quick_xml::errors::Error`] for [`MzMLParserError`]

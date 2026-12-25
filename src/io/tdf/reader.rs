@@ -12,29 +12,17 @@ use mzpeaks::peak::IonMobilityAwareCentroidPeak;
 use crate::io::checksum_file;
 
 use crate::{
-    curie,
-    io::{DetailLevel, IntoIonMobilityFrameSource, IonMobilityFrameAccessError, OffsetIndex},
-    meta::{
+    Param, curie, io::{DetailLevel, IntoIonMobilityFrameSource, IonMobilityFrameAccessError, OffsetIndex, traits::ArrayTypeDiscovery}, meta::{
         Component, ComponentType, DetectorTypeTerm,
         DissociationMethodTerm::CollisionInducedDissociation, FileDescription,
         InstrumentConfiguration, MassAnalyzerTerm, MassSpectrometerFileFormatTerm,
         MassSpectrometryRun, NativeSpectrumIdentifierFormatTerm, Sample, Software, SoftwareTerm,
         SourceFile,
+    }, mzpeaks::{
+        IonMobility, MZ, Mass, feature::{ChargedFeature, Feature},
+    }, params::{ControlledVocabulary, Unit, Value}, prelude::*, spectrum::{
+        Activation, ArrayType, BinaryArrayMap, BinaryDataArrayType, Chromatogram, ChromatogramDescription, ChromatogramType, DataArray, IonMobilityFrameDescription, IsolationWindow, MultiLayerIonMobilityFrame, MultiLayerSpectrum, Precursor, ScanCombination, ScanEvent, ScanWindow, SelectedIon, SignalContinuity, bindata::{ArrayRetrievalError, BinaryArrayMap3D},
     },
-    mzpeaks::{
-        feature::{ChargedFeature, Feature},
-        IonMobility, Mass, MZ,
-    },
-    params::{ControlledVocabulary, Unit, Value},
-    prelude::*,
-    spectrum::{
-        bindata::{ArrayRetrievalError, BinaryArrayMap3D},
-        Activation, ArrayType, BinaryArrayMap, BinaryDataArrayType, Chromatogram,
-        ChromatogramDescription, ChromatogramType, DataArray, IonMobilityFrameDescription,
-        IsolationWindow, MultiLayerIonMobilityFrame, MultiLayerSpectrum, Precursor,
-        ScanCombination, ScanEvent, ScanWindow, SelectedIon, SignalContinuity,
-    },
-    Param,
 };
 use identity_hash::BuildIdentityHasher;
 use rusqlite::Error;
@@ -169,6 +157,22 @@ pub struct TDFFrameReaderType<
     // SpectrumList attributes
     _c: PhantomData<C>,
     _d: PhantomData<D>,
+}
+
+impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownCharge> ArrayTypeDiscovery for TDFFrameReaderType<C, D> {
+    fn discover_spectrum_arrays(&mut self) -> Option<HashMap<(ArrayType, Unit), usize>> {
+        Some([
+            ((ArrayType::MZArray, Unit::MZ), 1),
+            ((ArrayType::IntensityArray, Unit::DetectorCounts), 1),
+            ((ArrayType::MeanInverseReducedIonMobilityArray, Unit::VoltSecondPerSquareCentimeter), 1)
+        ]
+        .into_iter()
+        .collect())
+    }
+
+    fn discover_chromatogram_arrays(&mut self) -> Option<HashMap<(ArrayType, Unit), usize>> {
+        None
+    }
 }
 
 #[allow(unused)]
@@ -1237,6 +1241,16 @@ pub struct TDFSpectrumReaderType<
     do_consolidate_peaks: bool,
     _cp: PhantomData<CP>,
     _dp: PhantomData<DP>,
+}
+
+impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownCharge, CP: CentroidLike + BuildFromArrayMap, DP: DeconvolutedCentroidLike> ArrayTypeDiscovery for TDFSpectrumReaderType<C, D, CP, DP> {
+    fn discover_spectrum_arrays(&mut self) -> Option<HashMap<(ArrayType, Unit), usize>> {
+        self.frame_reader.discover_spectrum_arrays()
+    }
+
+    fn discover_chromatogram_arrays(&mut self) -> Option<HashMap<(ArrayType, Unit), usize>> {
+        self.frame_reader.discover_chromatogram_arrays()
+    }
 }
 
 impl<
