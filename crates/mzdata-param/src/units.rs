@@ -28,9 +28,9 @@ macro_rules! units {
             pub const fn name(&self) -> Option<&'static str> {
                 let v = self.for_param().0;
                 if v.is_empty() {
-                    return Some(v)
-                } else {
                     None
+                } else {
+                    Some(v)
                 }
             }
 
