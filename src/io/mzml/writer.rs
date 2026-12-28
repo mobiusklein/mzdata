@@ -774,8 +774,8 @@ where
     buf = subprocess.check_output(['python', 'cv/extract_cv_metadata.py', 'data-version']).decode('utf8').strip()
     cog.outl(f'const PSIMS_VERSION: &\'static str = "{buf}";')
     ]]]*/
-    const PSIMS_VERSION: &'static str = "4.2.21";
-    //[[[end]]] (sum: kl6kv9yZUj)
+    const PSIMS_VERSION: &'static str = "4.2.24";
+    //[[[end]]] (sum: Ee1nVLgf/9)
     const UNIT_VERSION: &'static str = "releases/2020-03-10";
 
     pub const fn get_indent_size() -> u64 {

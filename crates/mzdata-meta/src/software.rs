@@ -1413,6 +1413,27 @@ crate::cvmap! {
         #[term(cv=MS, accession=1004053, name="JMod", flags={1}, parents={["MS:1001456"]})]
         #[doc="JMod - Software for joint modeling of mass spectra in multiplexed data-independent acquisition proteomics."]
         JMod,
+        #[term(cv=MS, accession=1004065, name="TSARseqNovo", flags={1}, parents={["MS:1001456"]})]
+        #[doc="TSARseqNovo - TSARseqNovo is a transformer-based semi-autoregressive framework for high-speed and accurate de novo peptide sequencing."]
+        TSARseqNovo,
+        #[term(cv=MS, accession=1004066, name="borgonovo", flags={1}, parents={["MS:1001456"]})]
+        #[doc="borgonovo - Borgonovo run a de novo peptide sequencing model twice, the second time it uses reference-free consensus to inform the de novo sequences for more robust results."]
+        Borgonovo,
+        #[term(cv=MS, accession=1004067, name="PowerNovo2", flags={1}, parents={["MS:1001456"]})]
+        #[doc="PowerNovo2 - PowerNovo2 a non-autoregressive generative flow-based de novo peptide sequencer."]
+        PowerNovo2,
+        #[term(cv=MS, accession=1004068, name="RNovA", flags={1}, parents={["MS:1001456"]})]
+        #[doc="RNovA - RNovA is a rotary positional embedding-enhanced de novo peptide sequencer."]
+        RNovA,
+        #[term(cv=MS, accession=1004069, name="ScopeNovo", flags={1}, parents={["MS:1001456"]})]
+        #[doc="ScopeNovo - ScopeNovo is a spectral-library-aware reranking for non-autoregressive de novo peptide sequencing."]
+        ScopeNovo,
+        #[term(cv=MS, accession=1004070, name="ModaNovo", flags={1}, parents={["MS:1001456"]})]
+        #[doc="ModaNovo - Modanovo is a de novo peptide sequencing tool for post-translationally modified (PTM) peptides, built on top of Casanovo (v4.0.0)."]
+        ModaNovo,
+        #[term(cv=MS, accession=1004071, name="DiNovo", flags={1}, parents={["MS:1001456"]})]
+        #[doc="DiNovo - DiNovo is a software tool for automated, amino-acid–resolution de novo peptide sequencing based on NeuCode labeling."]
+        DiNovo,
         #[term(cv=MS, accession=4000151, name="MsQuality", flags={1}, parents={["MS:1001456"]})]
         #[doc="MsQuality - MsQuality – an interoperable open-source package for the calculation of standardized quality metrics of mass spectrometry data."]
         MsQuality,
@@ -1420,7 +1441,7 @@ crate::cvmap! {
         #[doc="DIAMetric - DIAMetric is a Data-Independent Acquisition Quality Metric Generator."]
         DIAMetric,
     }
-    //[[[end]]] (sum: OyfQQLJSh/)
+    //[[[end]]] (sum: KxOMvy+LRp)
 }
 
 #[cfg(test)]
