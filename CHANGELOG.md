@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog],
 and this project adheres to [Semantic Versioning].
 
+## [0.72.0] - 2026-12-28
+
+### Added
+
+- Add `ArrayTypeDiscovery` trait to help find `ArrayType` in a source file
+- Add `reinterpret` to many reader types, and reduced the number of terminal `expect` or `unrwrap` in parser internals
+
+### Changed
+
+- Upgrade PSI-MS CV to v4.2.24
+
+### Documentation
+
+- Trivial documentation for `DataProcessing`
+
+### Fixed
+
+- Re-export `DetailLevelGuard`, `ResetGuard`
+- Expose the underlying timsrust frame reader and metadata (#74)
+
 ## [0.71.0] - 2026-12-22
 
 ### Added
@@ -1453,7 +1473,8 @@ using mz_read macro. This also prevents potential version mismatches.
 
 <!-- Versions -->
 
-[unreleased]: https://github.com/mobiusklein/mzdata/compare/v0.71.0...HEAD
+[unreleased]: https://github.com/mobiusklein/mzdata/compare/v0.72.0...HEAD
+[0.72.0]: https://github.com/mobiusklein/mzdata/compare/v0.71.0...v0.72.0
 [0.71.0]: https://github.com/mobiusklein/mzdata/compare/v0.70.1...v0.71.0
 [0.70.1]: https://github.com/mobiusklein/mzdata/compare/v0.70.0...v0.70.1
 [0.70.0]: https://github.com/mobiusklein/mzdata/compare/v0.69.1...v0.70.0
