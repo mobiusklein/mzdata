@@ -21,9 +21,11 @@ use filename;
 use crate::{
     io::{
         Generic3DIonMobilityFrameSource, OffsetIndex, mzml::{
-            ArrayTypesCollector, CVParamParse, EntryType, FileMetadataBuilder, IncrementingIdMap, MzMLParserError, MzMLParserState, MzMLSAX, MzMLSpectrumBuilder, ParserResult, SpectrumBuilding,
-        }, traits::ArrayTypeDiscovery, utils::DetailLevel,
-    }, meta::MassSpectrometryRun, params::{ControlledVocabulary, Param, ParamValue}, prelude::*, spectrum::{
+            ArrayTypesCollector, CVParamParse, EntryType, FileMetadataBuilder, IncrementingIdMap,
+            MzMLParserError, MzMLParserState, MzMLSAX, MzMLSpectrumBuilder, ParserResult,
+            SpectrumBuilding,
+        }, traits::{ArrayTypeDiscovery, ReinterpretPeakTypesError}, utils::DetailLevel,
+    }, params::{ControlledVocabulary, Param, ParamValue}, prelude::*, spectrum::{
         Chromatogram, IsolationWindow, Precursor, ScanWindow, SelectedIon, bindata::{ArrayType, BinaryCompressionType, BuildFromArrayMap}, spectrum_types::MultiLayerSpectrum,
     },
 };
@@ -320,8 +322,8 @@ impl<'a, C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + Buil
         self
     }
 
-    fn fill_spectrum<P: ParamLike + Into<Param> + ParamValue>(&mut self, param: P) {
-        self.inner.fill_spectrum(param);
+    fn fill_spectrum<P: ParamLike + Into<Param> + ParamValue>(&mut self, param: P) -> Result<(), MzMLParserError> {
+        self.inner.fill_spectrum(param)
     }
 
     fn current_array_mut(&mut self) -> &mut crate::spectrum::bindata::DataArray {
@@ -419,14 +421,14 @@ impl<'a, C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + Buil
                                                         .ok()
                                                         .map(|v| v as usize);
                                                 }
-                                                _ => self.inner.fill_param_into(param, state),
+                                                _ => self.inner.fill_param_into(param, state)?,
                                             }
                                         } else {
                                             // Delegate all non-IMS parameters to the inner mzML parser
-                                            self.inner.fill_param_into(param, state)
+                                            self.inner.fill_param_into(param, state)?
                                         }
                                     }
-                                    _ => self.inner.fill_param_into(param, state),
+                                    _ => self.inner.fill_param_into(param, state)?,
                                 }
                                 return Ok(state);
                             }
@@ -535,8 +537,6 @@ pub struct ImzMLReaderType<
     pub(crate) reference_param_groups: HashMap<String, Vec<Param>>,
     pub detail_level: DetailLevel,
 
-    // SpectrumList attributes
-    pub run: MassSpectrometryRun,
     num_spectra: Option<u64>,
 
     buffer: Bytes,
@@ -548,12 +548,22 @@ pub struct ImzMLReaderType<
     pub imzml_metadata: ImzMLFileMetadata,
 }
 
-impl<R: Read + Seek, S: Read + Seek, C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFromArrayMap> ArrayTypeDiscovery for ImzMLReaderType<R, S, C, D> {
-    fn discover_spectrum_arrays(&mut self) -> Option<HashMap<(ArrayType, mzdata_param::Unit), usize>> {
+impl<
+        R: Read + Seek,
+        S: Read + Seek,
+        C: CentroidLike + BuildFromArrayMap,
+        D: DeconvolutedCentroidLike + BuildFromArrayMap,
+    > ArrayTypeDiscovery for ImzMLReaderType<R, S, C, D>
+{
+    fn discover_spectrum_arrays(
+        &mut self,
+    ) -> Option<HashMap<(ArrayType, mzdata_param::Unit), usize>> {
         Some(self.parse_array_types().ok()?.spectrum_counts)
     }
 
-    fn discover_chromatogram_arrays(&mut self) -> Option<HashMap<(ArrayType, mzdata_param::Unit), usize>> {
+    fn discover_chromatogram_arrays(
+        &mut self,
+    ) -> Option<HashMap<(ArrayType, mzdata_param::Unit), usize>> {
         Some(self.parse_array_types().ok()?.chromatogrma_counts)
     }
 }
@@ -639,7 +649,6 @@ impl<
             deconvoluted_type: PhantomData,
             instrument_id_map: Box::new(IncrementingIdMap::default()),
             num_spectra: None,
-            run: MassSpectrometryRun::default(),
             imzml_metadata: ImzMLFileMetadata::default(),
         }
     }
@@ -780,13 +789,6 @@ impl<
         // Extract standard mzML metadata (already present)
         self.file_metadata = accumulator.mzml_metadata_builder.as_file_metadata();
         self.reference_param_groups = accumulator.mzml_metadata_builder.reference_param_groups;
-        self.run.id = accumulator.mzml_metadata_builder.run_id;
-        self.run.default_instrument_id =
-            accumulator.mzml_metadata_builder.default_instrument_config;
-        self.run.default_source_file_id = accumulator.mzml_metadata_builder.default_source_file;
-        self.run.start_time = accumulator.mzml_metadata_builder.start_timestamp;
-        self.run.default_data_processing_id =
-            accumulator.mzml_metadata_builder.default_data_processing;
         self.num_spectra = accumulator.mzml_metadata_builder.num_spectra;
 
         let imzml_metadata = accumulator.imzml_metadata;
@@ -851,7 +853,7 @@ impl<
             &mut self.reference_param_groups,
         );
         accumulator.set_run_data_processing(
-            self.run
+            self.file_metadata.run_description().unwrap()
                 .default_data_processing_id
                 .clone()
                 .map(|v| v.into_boxed_str()),
@@ -1066,9 +1068,15 @@ impl<
                             self.ibd_handle.read_exact(&mut buffer).map_err(|e| {
                                 MzMLParserError::IOError(MzMLParserState::BinaryDataArray, e)
                             })?;
-                            array.set_data(buffer.into(), array.compression).map_err(|e| {
-                                MzMLParserError::ArrayDecodingError(MzMLParserState::BinaryDataArray, array.name.clone(), e)
-                            })?;
+                            array
+                                .set_data(buffer.into(), array.compression)
+                                .map_err(|e| {
+                                    MzMLParserError::ArrayDecodingError(
+                                        MzMLParserState::BinaryDataArray,
+                                        array.name.clone(),
+                                        e,
+                                    )
+                                })?;
                             array.compression = BinaryCompressionType::Decoded;
                         }
                         // Strictly speaking there are specific CVs for compression of the IBD rather than using the ones in the standard PSI ontology.
@@ -1239,7 +1247,9 @@ impl<
     }
 
     pub fn parse_array_types(&mut self) -> Result<ArrayTypesCollector, MzMLParserError> {
-        let pos = self.stream_position().map_err(|e| MzMLParserError::IOError(self.state, e))?;
+        let pos = self
+            .stream_position()
+            .map_err(|e| MzMLParserError::IOError(self.state, e))?;
         let mut reader = Reader::from_reader(&mut self.handle);
         reader.config_mut().trim_text(true);
         let mut accumulator = ArrayTypesCollector::default();
@@ -1248,13 +1258,9 @@ impl<
             match reader.read_event_into(&mut self.buffer) {
                 Ok(Event::Start(ref e)) => {
                     state = accumulator.start_element(e, state)?;
-                },
+                }
                 Ok(Event::Empty(ref e)) => {
-                    accumulator.empty_element(
-                        e,
-                        state,
-                        reader.buffer_position() as usize
-                    )?;
+                    accumulator.empty_element(e, state, reader.buffer_position() as usize)?;
                 }
                 Ok(Event::End(ref e)) => {
                     let el = accumulator.end_element(e, state)?;
@@ -1269,23 +1275,14 @@ impl<
                     break;
                 }
                 Ok(_) => {}
-                Err(ref err) => {
-                    match err {
-                        XMLError::IllFormed(quick_xml::errors::IllFormedError::MismatchedEndTag {
-                            expected,
-                            found: _found,
-                        }) => {
-                            if expected.is_empty() && state == MzMLParserState::Resume {
-                                continue;
-                            } else {
-                                self.error = Some(Box::new(MzMLParserError::IncompleteElementError(
-                                    String::from_utf8_lossy(&self.buffer).to_string(),
-                                    state,
-                                )));
-                                state = MzMLParserState::ParserError;
-                            }
-                        }
-                        _ => {
+                Err(ref err) => match err {
+                    XMLError::IllFormed(quick_xml::errors::IllFormedError::MismatchedEndTag {
+                        expected,
+                        found: _found,
+                    }) => {
+                        if expected.is_empty() && state == MzMLParserState::Resume {
+                            continue;
+                        } else {
                             self.error = Some(Box::new(MzMLParserError::IncompleteElementError(
                                 String::from_utf8_lossy(&self.buffer).to_string(),
                                 state,
@@ -1293,13 +1290,44 @@ impl<
                             state = MzMLParserState::ParserError;
                         }
                     }
+                    _ => {
+                        self.error = Some(Box::new(MzMLParserError::IncompleteElementError(
+                            String::from_utf8_lossy(&self.buffer).to_string(),
+                            state,
+                        )));
+                        state = MzMLParserState::ParserError;
+                    }
                 },
             }
             self.buffer.clear();
         }
         self.buffer.clear();
-        self.seek(SeekFrom::Start(pos)).map_err(|e| MzMLParserError::IOError(state, e))?;
+        self.seek(SeekFrom::Start(pos))
+            .map_err(|e| MzMLParserError::IOError(state, e))?;
         Ok(accumulator)
+    }
+
+    pub fn reinterpret<C1: CentroidLike, D1: DeconvolutedCentroidLike>(
+        self,
+    ) -> Result<ImzMLReaderType<R, S, C1, D1>, ReinterpretPeakTypesError> {
+        let this: ImzMLReaderType<R, S, C1, D1> = ImzMLReaderType {
+            centroid_type: PhantomData::default(),
+            deconvoluted_type: PhantomData::default(),
+            buffer: self.buffer,
+            state: self.state,
+            handle: self.handle,
+            ibd_handle: self.ibd_handle,
+            chromatogram_index: self.chromatogram_index,
+            error: self.error,
+            spectrum_index: self.spectrum_index,
+            file_metadata: self.file_metadata,
+            reference_param_groups: self.reference_param_groups,
+            detail_level: self.detail_level,
+            num_spectra: self.num_spectra,
+            instrument_id_map: self.instrument_id_map,
+            imzml_metadata: self.imzml_metadata,
+        };
+        Ok(this)
     }
 }
 
@@ -1478,8 +1506,9 @@ impl<
             &mut self.spectrum_index,
             &mut self.buffer,
         );
-        self.file_metadata.set_spectrum_count_hint(Some(self.spectrum_index.len() as u64));
-        n
+        self.file_metadata
+            .set_spectrum_count_hint(Some(self.spectrum_index.len() as u64));
+        n.expect("Failed to build index from stream")
     }
 }
 
@@ -1594,15 +1623,12 @@ impl<R: Read + Seek, S: Read + Seek, C: CentroidLike, D: DeconvolutedCentroidLik
     MSDataFileMetadata for ImzMLReaderType<R, S, C, D>
 {
     crate::delegate_impl_metadata_trait!(file_metadata);
-
 }
 
 pub type ImzMLReader<R, S> = ImzMLReaderType<R, S, CentroidPeak, DeconvolutedPeak>;
 
-impl<
-        C: CentroidLike + BuildFromArrayMap,
-        D: DeconvolutedCentroidLike + BuildFromArrayMap,
-    > IntoIonMobilityFrameSource<C, D> for ImzMLReaderType<fs::File, fs::File, C, D>
+impl<C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFromArrayMap>
+    IntoIonMobilityFrameSource<C, D> for ImzMLReaderType<fs::File, fs::File, C, D>
 {
     type IonMobilityFrameSource<
         CF: FeatureLike<mzpeaks::MZ, mzpeaks::IonMobility>,

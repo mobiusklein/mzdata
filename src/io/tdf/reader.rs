@@ -16,8 +16,8 @@ use crate::io::checksum_file;
 use crate::{
     curie,
     io::{
-        traits::ArrayTypeDiscovery, DetailLevel, IntoIonMobilityFrameSource,
-        IonMobilityFrameAccessError, OffsetIndex,
+        traits::{ArrayTypeDiscovery, ReinterpretPeakTypesError},
+        DetailLevel, IntoIonMobilityFrameSource, IonMobilityFrameAccessError, OffsetIndex,
     },
     meta::{
         Component, ComponentType, DetectorTypeTerm,
@@ -375,7 +375,8 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
 
         this.build_index()
             .map_err(|e| TimsRustError::FrameReaderError(FrameReaderError::SqlError(e.into())))?;
-        this.build_metadata().unwrap();
+        this.build_metadata()
+            .map_err(|e| timsrust::readers::MetadataReaderError::ParseError(e.to_string()))?;
 
         Ok(this)
     }
@@ -694,7 +695,7 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
         }
         while hi != lo {
             let mid = (hi + lo) / 2;
-            let scan = self.entry_index.get(mid).unwrap();
+            let scan = self.entry_index.get(mid)?;
             let scan_time = scan.frame.time / 60.0;
             let err = (scan_time - time).abs();
 
@@ -830,7 +831,13 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
             .metadata
             .path
             .parent()
-            .expect(".tdf file did not have an enclosing directory")
+            .ok_or_else(|| {
+                TimsRustError::SpectrumReaderError(
+                    timsrust::readers::SpectrumReaderError::SpectrumReaderFileError(
+                        self.metadata.path.clone(),
+                    ),
+                )
+            })?
             .join(super::sql::ChromatographyData::FILE_NAME);
         let handle = super::sql::ChromatographyData::new(&path).map_err(|e| {
             TimsRustError::MetadataReaderError(timsrust::readers::MetadataReaderError::SqlError(
@@ -979,19 +986,20 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
                     SoftwareTerm::MicrOTOFcontrol
                 }
                 .to_param()
-            })
-            .unwrap();
+            });
 
         let acq_sw_vers = metadata
             .get("AcquisitionSoftwareVersion")
             .map(|v| v.to_string())
             .unwrap_or_else(|| "*".to_string());
 
-        sw_entries.push(Software::new(
-            "ACQ_SW".to_string(),
-            acq_sw_vers,
-            vec![acq_sw_name.into()],
-        ));
+        if let Some(acq_sw_name) = acq_sw_name {
+            sw_entries.push(Software::new(
+                "ACQ_SW".to_string(),
+                acq_sw_vers,
+                vec![acq_sw_name.into()],
+            ));
+        }
 
         sw_entries
     }
@@ -1115,7 +1123,7 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
     }
 
     fn build_metadata(&mut self) -> io::Result<()> {
-        let metadata = self.tdf_reader.metadata().unwrap();
+        let metadata = self.tdf_reader.metadata().map_err(io::Error::other)?;
         let file_description = self.build_file_description()?;
 
         *self.file_metadata.softwares_mut() = self.build_software_from_metadata(&metadata);
@@ -1656,6 +1664,12 @@ impl<
                 merging_tolerance,
                 do_consolidate,
             )
+    }
+
+    pub fn reinterpret<CP2: CentroidLike + BuildFromArrayMap, DP2: DeconvolutedCentroidLike>(
+        self,
+    ) -> Result<TDFSpectrumReaderType<C, D, CP2, DP2>, ReinterpretPeakTypesError> {
+        Ok(self.change_peak_types())
     }
 
     /// Consume the spectrum reader, retrieving the underlying [`TDFFrameReaderType`]

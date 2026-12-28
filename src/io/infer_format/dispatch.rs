@@ -12,7 +12,7 @@ use crate::{io::{Generic3DIonMobilityFrameSource,
     PreBufferedStream,
     RandomAccessIonMobilityFrameIterator},
     spectrum::MultiLayerIonMobilityFrame};
-use crate::{io::{MemorySpectrumSource, RestartableGzDecoder, traits::{ArrayTypeDiscovery, MZFileReader, RandomAccessSpectrumIterator, SpectrumSource}}, meta::FileMetadataConfig, prelude::SeekRead};
+use crate::{io::{MemorySpectrumSource, RestartableGzDecoder, traits::{ArrayTypeDiscovery, MZFileReader, RandomAccessSpectrumIterator, ReinterpretPeakTypesError, SpectrumSource}}, meta::FileMetadataConfig, prelude::SeekRead};
 #[cfg(feature = "mzmlb")]
 pub use crate::io::mzmlb::MzMLbReaderType;
 
@@ -299,6 +299,24 @@ impl<R: io::Read + io::Seek,
     /// direct creation functions support.
     pub fn builder() -> MZReaderBuilder<C, D> {
         MZReaderBuilder::default()
+    }
+
+    pub fn reinterpret<C1: CentroidLike  + From<CentroidPeak> + BuildFromArrayMap, D1: DeconvolutedCentroidLike + From<DeconvolutedPeak> + BuildFromArrayMap>(self) -> Result<MZReaderType<R, C1, D1>, ReinterpretPeakTypesError> {
+        match self {
+            #[cfg(feature = "mzml")]
+            MZReaderType::MzML(r) => r.reinterpret().map(MZReaderType::MzML),
+            #[cfg(feature = "mgf")]
+            MZReaderType::MGF(r) => r.reinterpret().map(MZReaderType::MGF),
+            #[cfg(feature = "thermo")]
+            MZReaderType::ThermoRaw(r) => r.reinterpret().map(MZReaderType::ThermoRaw),
+            #[cfg(feature = "mzmlb")]
+            MZReaderType::MzMLb(r) => Err(ReinterpretPeakTypesError::InsufficientInformation("mzMLb peak type conversion missing".to_string())),
+            #[cfg(feature = "imzml")]
+            MZReaderType::IMzML(r) => r.reinterpret().map(MZReaderType::IMzML),
+            #[cfg(feature = "bruker_tdf")]
+            MZReaderType::BrukerTDF(r) => r.reinterpret().map(MZReaderType::BrukerTDF),
+            _ => Err(ReinterpretPeakTypesError::InsufficientInformation("Unknown format peak type conversion missing".to_string())),
+        }
     }
 
     /// Get the file format for this reader

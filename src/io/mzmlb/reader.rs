@@ -533,7 +533,7 @@ impl<'a, C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + Buil
                                             || param.controlled_vocabulary.unwrap()
                                                 != ControlledVocabulary::MS
                                         {
-                                            self.inner.fill_param_into(param, state)
+                                            self.inner.fill_param_into(param, state)?
                                         } else {
                                             match param.accession.unwrap() {
                                                 // external HDF5 dataset
@@ -563,11 +563,11 @@ impl<'a, C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + Buil
                                                         "Failed to extract external array length",
                                                     )
                                                         as usize,
-                                                _ => self.inner.fill_param_into(param, state),
+                                                _ => self.inner.fill_param_into(param, state)?,
                                             }
                                         }
                                     }
-                                    _ => self.inner.fill_param_into(param, state),
+                                    _ => self.inner.fill_param_into(param, state)?,
                                 }
                                 return Ok(state);
                             }

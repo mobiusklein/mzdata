@@ -112,3 +112,10 @@ impl<T: ?Sized> Drop for ResetGuard<'_, T> {
         (self.restore)(self.source);
     }
 }
+
+
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum ReinterpretPeakTypesError {
+    #[error("There is not enough information to convert peak types: {0}")]
+    InsufficientInformation(String)
+}

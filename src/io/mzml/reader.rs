@@ -22,15 +22,25 @@ use thiserror::Error;
 
 use crate::{
     io::{
-        Generic3DIonMobilityFrameSource, IntoIonMobilityFrameSource, mzml::reading_shared::{ArrayTypesCollector, tag_to_state}, traits::ArrayTypeDiscovery, utils::DetailLevel,
-    }, meta::{
+        mzml::reading_shared::{tag_to_state, ArrayTypesCollector},
+        traits::{ArrayTypeDiscovery, ReinterpretPeakTypesError},
+        utils::DetailLevel,
+        Generic3DIonMobilityFrameSource, IntoIonMobilityFrameSource,
+    },
+    meta::{
         DataProcessing, DissociationEnergyTerm, FileDescription, InstrumentConfiguration,
         MSDataFileMetadata, MassSpectrometryRun, Sample, ScanSettings, Software,
-    }, params::{Param, ParamList, Unit}, prelude::{ParamLike, *}, spectrum::{
-        Chromatogram, ChromatogramLike, HasIonMobility, bindata::{
+    },
+    params::{Param, ParamList, Unit},
+    prelude::{ParamLike, *},
+    spectrum::{
+        bindata::{
             ArrayType, BinaryArrayMap, BinaryCompressionType, BinaryDataArrayType,
             BuildArrayMapFrom, BuildFromArrayMap, DataArray,
-        }, scan_properties::*, spectrum_types::{CentroidSpectrumType, MultiLayerSpectrum, RawSpectrum, Spectrum},
+        },
+        scan_properties::*,
+        spectrum_types::{CentroidSpectrumType, MultiLayerSpectrum, RawSpectrum, Spectrum},
+        Chromatogram, ChromatogramLike, HasIonMobility,
     },
 };
 
@@ -93,7 +103,10 @@ pub trait SpectrumBuilding<'a, C: CentroidLike, D: DeconvolutedCentroidLike, S: 
     fn into_chromatogram(self, chromatogram: &mut Chromatogram);
 
     /// Put a parameter-like instance into the current top-level instance
-    fn fill_spectrum<P: ParamLike + Into<Param> + ParamValue>(&mut self, param: P);
+    fn fill_spectrum<P: ParamLike + Into<Param> + ParamValue>(
+        &mut self,
+        param: P,
+    ) -> Result<(), MzMLParserError>;
 
     /// Set the compression method for the current [`DataArray`]
     fn set_current_compression(&mut self, compression: BinaryCompressionType) {
@@ -357,45 +370,57 @@ pub trait SpectrumBuilding<'a, C: CentroidLike, D: DeconvolutedCentroidLike, S: 
     }
 
     /// Put a parameter-like instance into the current [`SelectedIon`]
-    fn fill_selected_ion(&mut self, param: Param) {
+    fn fill_selected_ion(&mut self, param: Param) -> Result<(), MzMLParserError> {
         match param.name.as_ref() {
             "selected ion m/z" => {
-                self.selected_ion_mut().mz = param.to_f64().expect("Failed to parse ion m/z");
+                self.selected_ion_mut().mz = param.to_f64().map_err(|e| MzMLParserError::from_param_value_parse(e, MzMLParserState::SelectedIon, param.name(), param.value.to_string()))?;
             }
             "peak intensity" => {
                 self.selected_ion_mut().intensity =
-                    param.to_f32().expect("Failed to parse peak intensity");
+                    param.to_f32().map_err(|e| MzMLParserError::from_param_value_parse(e, MzMLParserState::SelectedIon, param.name(), param.value.to_string()))?;
             }
             "charge state" => {
                 self.selected_ion_mut().charge =
-                    Some(param.to_i32().expect("Failed to parse ion charge"));
+                    Some(param.to_i32().map_err(|e| MzMLParserError::from_param_value_parse(e, MzMLParserState::SelectedIon, param.name(), param.value.to_string()))?);
             }
             &_ => {
                 self.selected_ion_mut().add_param(param);
             }
         };
+        Ok(())
     }
 
-    fn populate_isolation_window(param: Param, window: &mut IsolationWindow) {
+    fn populate_isolation_window(
+        param: Param,
+        window: &mut IsolationWindow,
+    ) -> Result<(), MzMLParserError> {
         let window = IsolationWindowBuilder(window);
         match param.curie() {
             // isolation window target m/z
             Some(curie!(MS:1000827)) => {
                 window
-                    .target(
-                        param
-                            .to_f32()
-                            .expect("Failed to parse isolation window target"),
-                    )
+                    .target(param.to_f32().map_err(|e| {
+                        MzMLParserError::from_param_value_parse(
+                            e,
+                            MzMLParserState::IsolationWindow,
+                            "isolation window target",
+                            param.value.to_string(),
+                        )
+                    })?)
                     .unit(param.unit());
             }
             // isolation window lower offset
             Some(curie!(MS:1000828)) => {
                 window
                     .lower_offset(
-                        param
-                            .to_f32()
-                            .expect("Failed to parse isolation window limit"),
+                        param.to_f32().map_err(|e| {
+                        MzMLParserError::from_param_value_parse(
+                            e,
+                            MzMLParserState::IsolationWindow,
+                            "isolation window lower limit",
+                            param.value.to_string(),
+                        )
+                    })?,
                     )
                     .unit(param.unit());
             }
@@ -403,9 +428,14 @@ pub trait SpectrumBuilding<'a, C: CentroidLike, D: DeconvolutedCentroidLike, S: 
             Some(curie!(MS:1000829)) => {
                 window
                     .upper_offset(
-                        param
-                            .to_f32()
-                            .expect("Failed to parse isolation window limit"),
+                        param.to_f32().map_err(|e| {
+                        MzMLParserError::from_param_value_parse(
+                            e,
+                            MzMLParserState::IsolationWindow,
+                            "isolation window upper limit",
+                            param.value.to_string(),
+                        )
+                    })?,
                     )
                     .unit(param.unit());
             }
@@ -413,9 +443,14 @@ pub trait SpectrumBuilding<'a, C: CentroidLike, D: DeconvolutedCentroidLike, S: 
             Some(curie!(MS:1000794)) => {
                 window
                     .lower_limit(
-                        param
-                            .to_f32()
-                            .expect("Failed to parse isolation window limit"),
+                        param.to_f32().map_err(|e| {
+                        MzMLParserError::from_param_value_parse(
+                            e,
+                            MzMLParserState::IsolationWindow,
+                            "isolation window limit",
+                            param.value.to_string(),
+                        )
+                    })?,
                     )
                     .unit(param.unit());
             }
@@ -423,9 +458,14 @@ pub trait SpectrumBuilding<'a, C: CentroidLike, D: DeconvolutedCentroidLike, S: 
             Some(curie!(MS:1000793)) => {
                 window
                     .upper_limit(
-                        param
-                            .to_f32()
-                            .expect("Failed to parse isolation window limit"),
+                        param.to_f32().map_err(|e| {
+                        MzMLParserError::from_param_value_parse(
+                            e,
+                            MzMLParserState::IsolationWindow,
+                            "isolation window limit",
+                            param.value.to_string(),
+                        )
+                    })?,
                     )
                     .unit(param.unit());
             }
@@ -439,23 +479,38 @@ pub trait SpectrumBuilding<'a, C: CentroidLike, D: DeconvolutedCentroidLike, S: 
             _ => match param.name() {
                 "isolation window target m/z" => {
                     window.target(
-                        param
-                            .to_f32()
-                            .expect("Failed to parse isolation window target"),
+                        param.to_f32().map_err(|e| {
+                        MzMLParserError::from_param_value_parse(
+                            e,
+                            MzMLParserState::IsolationWindow,
+                            "isolation window target",
+                            param.value.to_string(),
+                        )
+                    })?,
                     );
                 }
                 "isolation window lower offset" => {
                     window.lower_offset(
-                        param
-                            .to_f32()
-                            .expect("Failed to parse isolation window limit"),
+                        param.to_f32().map_err(|e| {
+                        MzMLParserError::from_param_value_parse(
+                            e,
+                            MzMLParserState::IsolationWindow,
+                            "isolation window limit",
+                            param.value.to_string(),
+                        )
+                    })?,
                     );
                 }
                 "isolation window upper offset" => {
                     window.upper_offset(
-                        param
-                            .to_f32()
-                            .expect("Failed to parse isolation window limit"),
+                        param.to_f32().map_err(|e| {
+                        MzMLParserError::from_param_value_parse(
+                            e,
+                            MzMLParserState::IsolationWindow,
+                            "isolation window limit",
+                            param.value.to_string(),
+                        )
+                    })?,
                     );
                 }
                 _ => {
@@ -463,32 +518,48 @@ pub trait SpectrumBuilding<'a, C: CentroidLike, D: DeconvolutedCentroidLike, S: 
                 }
             },
         }
+        Ok(())
     }
 
     /// Put a parameter-like instance into the current [`IsolationWindow`]
-    fn fill_isolation_window(&mut self, param: Param) {
+    fn fill_isolation_window(&mut self, param: Param) -> Result<(), MzMLParserError> {
         let window = self.isolation_window_mut();
-        Self::populate_isolation_window(param, window);
+        Self::populate_isolation_window(param, window)
     }
 
     /// Put a parameter-like instance into the current [`IsolationWindow`] from a [`Product`]
-    fn fill_product_isolation_window(&mut self, param: Param) {
+    fn fill_product_isolation_window(&mut self, param: Param) -> Result<(), MzMLParserError> {
         let window = self.product_isolation_window_mut();
-        Self::populate_isolation_window(param, window);
+        Self::populate_isolation_window(param, window)
     }
 
     /// Put a parameter-like instance into the current [`ScanWindow`]
-    fn fill_scan_window(&mut self, param: Param) {
+    fn fill_scan_window(&mut self, param: Param) -> Result<(), MzMLParserError> {
         let window = self.scan_window_mut();
         match param.name.as_ref() {
             "scan window lower limit" => {
-                window.lower_bound = param.to_f32().expect("Failed to parse scan window limit");
+                window.lower_bound = param.to_f32().map_err(|e| {
+                    MzMLParserError::from_param_value_parse(
+                        e,
+                        MzMLParserState::ScanWindow,
+                        "scan window lower limit",
+                        param.value.to_string(),
+                    )
+                })?;
             }
             "scan window upper limit" => {
-                window.upper_bound = param.to_f32().expect("Failed to parse scan window limit");
+                window.upper_bound = param.to_f32().map_err(|e| {
+                    MzMLParserError::from_param_value_parse(
+                        e,
+                        MzMLParserState::ScanWindow,
+                        "scan window upper limit",
+                        param.value.to_string(),
+                    )
+                })?;
             }
             &_ => {}
         }
+        Ok(())
     }
 
     fn borrow_metadata(
@@ -622,10 +693,20 @@ impl<'inner, C: CentroidLike, D: DeconvolutedCentroidLike>
         spectrum.deconvoluted_peaks = None;
     }
 
-    fn fill_spectrum<P: ParamLike + Into<Param> + ParamValue>(&mut self, param: P) {
+    fn fill_spectrum<P: ParamLike + Into<Param> + ParamValue>(
+        &mut self,
+        param: P,
+    ) -> Result<(), MzMLParserError> {
         match param.name() {
             "ms level" => {
-                self.ms_level = param.to_i32().expect("Failed to parse ms level") as u8;
+                self.ms_level = param.to_i32().map_err(|e| {
+                    MzMLParserError::from_param_value_parse(
+                        e,
+                        MzMLParserState::Spectrum,
+                        "ms level",
+                        param.value().to_string(),
+                    )
+                })? as u8;
             }
             "positive scan" => {
                 self.polarity = ScanPolarity::Positive;
@@ -643,6 +724,7 @@ impl<'inner, C: CentroidLike, D: DeconvolutedCentroidLike>
                 self.params.push(param.into());
             }
         };
+        Ok(())
     }
 
     fn borrow_metadata(
@@ -794,10 +876,14 @@ impl<
     }
 
     /// Insert a [`Param`] into the entry being built routed by the provided [`MzMLParserState`]
-    pub fn fill_param_into(&mut self, param: Param, state: MzMLParserState) {
+    pub fn fill_param_into(
+        &mut self,
+        param: Param,
+        state: MzMLParserState,
+    ) -> Result<(), MzMLParserError> {
         match state {
             MzMLParserState::Spectrum => {
-                self.fill_spectrum(param);
+                self.fill_spectrum(param)?;
             }
             MzMLParserState::ScanList => {
                 if param.is_controlled() {
@@ -817,9 +903,14 @@ impl<
                 let event = self.acquisition.last_scan_mut().unwrap();
                 match param.name.as_bytes() {
                     b"scan start time" => {
-                        let value: f64 = param
-                            .to_f64()
-                            .expect("Expected floating point number for scan time");
+                        let value: f64 = param.to_f64().map_err(|e| {
+                            MzMLParserError::from_param_value_parse(
+                                e,
+                                state,
+                                "scan start time",
+                                param.value.to_string(),
+                            )
+                        })?;
                         let value = match &param.unit {
                             Unit::Minute => value,
                             Unit::Second => value / 60.0,
@@ -832,10 +923,14 @@ impl<
                         event.start_time = value;
                     }
                     b"ion injection time" => {
-                        event.injection_time = param
-                            .to_f64()
-                            .expect("Expected floating point number for injection time")
-                            as f32;
+                        event.injection_time = param.to_f64().map_err(|e| {
+                            MzMLParserError::from_param_value_parse(
+                                e,
+                                state,
+                                "ion injection time",
+                                param.value.to_string(),
+                            )
+                        })? as f32;
                     }
                     _ => event.add_param(param),
                 }
@@ -844,13 +939,13 @@ impl<
                 self.acquisition.last_scan_mut().unwrap().add_param(param)
             }
             MzMLParserState::ScanWindow => {
-                self.fill_scan_window(param);
+                self.fill_scan_window(param)?;
             }
             MzMLParserState::IsolationWindow => {
-                self.fill_isolation_window(param);
+                self.fill_isolation_window(param)?;
             }
             MzMLParserState::SelectedIon | MzMLParserState::SelectedIonList => {
-                self.fill_selected_ion(param);
+                self.fill_selected_ion(param)?;
             }
             MzMLParserState::Activation => {
                 if Activation::is_param_activation(&param)
@@ -864,7 +959,14 @@ impl<
                     match param.name.as_ref() {
                         "collision energy" | "activation energy" => {
                             self.precursor_mut().activation.energy =
-                                param.to_f32().expect("Failed to parse collision energy");
+                                param.to_f32().map_err(|e| {
+                                    MzMLParserError::from_param_value_parse(
+                                        e,
+                                        state,
+                                        "energy",
+                                        param.value.to_string(),
+                                    )
+                                })?;
                         }
                         &_ => {
                             self.precursor_mut().activation.add_param(param);
@@ -881,6 +983,7 @@ impl<
             }
             _ => {}
         };
+        Ok(())
     }
 }
 
@@ -921,7 +1024,11 @@ impl<C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFro
                                 b"index" => {
                                     self.index = String::from_utf8_lossy(&attr.value)
                                         .parse::<usize>()
-                                        .expect("Failed to parse index");
+                                        .map_err(|e| {
+                                            MzMLParserError::from_int_parse(
+                                                e, state, "index", "N/A",
+                                            )
+                                        })?;
                                     trace!("Stored spectrum index = {}", self.index);
                                 }
                                 b"dataProcessingRef" => {
@@ -957,12 +1064,24 @@ impl<C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFro
                                         .get(
                                             &attr
                                                 .normalized_value(XmlVersion::Implicit1_0)
-                                                .expect("Error decoding id"),
+                                                .map_err(|e| {
+                                                    MzMLParserError::XMLErrorContext(
+                                                        state,
+                                                        e,
+                                                        "instrumentConfigurationRef".into(),
+                                                    )
+                                                })?,
                                         );
                                 } else if attr.key.as_ref() == b"spectrumRef" {
                                     let sref = attr
                                         .normalized_value(XmlVersion::Implicit1_0)
-                                        .expect("Error decoding spectrumRef");
+                                        .map_err(|e| {
+                                            MzMLParserError::XMLErrorContext(
+                                                state,
+                                                e,
+                                                "spectrumRef".into(),
+                                            )
+                                        })?;
                                     scan_event.spectrum_reference = Some(sref.into());
                                 }
                             }
@@ -996,7 +1115,13 @@ impl<C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFro
                                 if attr.key.as_ref() == b"spectrumRef" {
                                     self.precursor_mut().precursor_id = Some(
                                         attr.normalized_value(XmlVersion::Implicit1_0)
-                                            .expect("Error decoding id")
+                                            .map_err(|e| {
+                                                MzMLParserError::XMLErrorContext(
+                                                    state,
+                                                    e,
+                                                    "spectrumRef".into(),
+                                                )
+                                            })?
                                             .to_string(),
                                     );
                                 }
@@ -1093,7 +1218,11 @@ impl<C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFro
                                 b"index" => {
                                     self.index = String::from_utf8_lossy(&attr.value)
                                         .parse::<usize>()
-                                        .expect("Failed to parse index");
+                                        .map_err(|e| {
+                                            MzMLParserError::from_int_parse(
+                                                e, state, "index", "N/A",
+                                            )
+                                        })?;
                                     trace!("Stored chromatogram index = {}", self.index);
                                 }
                                 _ => {}
@@ -1126,7 +1255,14 @@ impl<C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFro
                             if attr.key.as_ref() == b"ref" {
                                 let group_id = attr
                                     .normalized_value(XmlVersion::Implicit1_0)
-                                    .expect("Error decoding reference group")
+                                    .map_err(|e| {
+                                        MzMLParserError::XMLErrorContext(
+                                            state,
+                                            e,
+                                            "failed to parse referenceableParamGroupRef reference"
+                                                .into(),
+                                        )
+                                    })?
                                     .to_string();
                                 if let Some(ref_param_groups) = self.reference_param_groups {
                                     let param_group = match ref_param_groups.get(&group_id) {
@@ -1140,7 +1276,7 @@ impl<C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFro
                                     };
 
                                     for param in param_group {
-                                        self.fill_param_into(param, state)
+                                        self.fill_param_into(param, state)?
                                     }
                                 }
                             }
@@ -1156,7 +1292,7 @@ impl<C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFro
                 match Self::handle_param_borrowed(event, reader_position, state) {
                     Ok(param) => match state {
                         MzMLParserState::Spectrum | MzMLParserState::Chromatogram => {
-                            self.fill_spectrum(param)
+                            self.fill_spectrum(param)?
                         }
                         MzMLParserState::ScanList => {
                             if param.is_controlled() {
@@ -1172,55 +1308,64 @@ impl<C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFro
                                 self.acquisition.add_param(param.into())
                             }
                         }
-                        MzMLParserState::Scan => {
-                            match param.name.as_bytes() {
-                                b"scan start time" => {
-                                    let value: f64 = param
-                                    .to_f64()
-                                    .unwrap_or_else(|e| panic!("Expected floating point number for scan time: {e} for {}", self.warning_context()));
-                                    let value = match &param.unit {
-                                        Unit::Minute => value,
-                                        Unit::Second => value / 60.0,
-                                        Unit::Millisecond => value / 60000.0,
-                                        _ => {
-                                            warn!(
-                                                "Could not infer unit for {:?} for {}",
-                                                param,
-                                                self.warning_context()
-                                            );
-                                            value
-                                        }
-                                    };
-                                    self.acquisition.last_scan_mut().unwrap().start_time = value;
-                                }
-                                b"ion injection time" => {
-                                    self.acquisition.last_scan_mut().unwrap().injection_time = param.to_f32().unwrap_or_else(
-                                            |e| panic!("Expected floating point number for injection time: {e} for {}", self.warning_context())
+                        MzMLParserState::Scan => match param.name.as_bytes() {
+                            b"scan start time" => {
+                                let value: f64 = param.to_f64().map_err(|e| {
+                                    MzMLParserError::from_param_value_parse(
+                                        e,
+                                        state,
+                                        "scan start time",
+                                        param.value.to_string(),
+                                    )
+                                })?;
+                                let value = match &param.unit {
+                                    Unit::Minute => value,
+                                    Unit::Second => value / 60.0,
+                                    Unit::Millisecond => value / 60000.0,
+                                    _ => {
+                                        warn!(
+                                            "Could not infer unit for {:?} for {}",
+                                            param,
+                                            self.warning_context()
                                         );
-                                }
-                                _ => self
-                                    .acquisition
-                                    .last_scan_mut()
-                                    .unwrap()
-                                    .add_param(param.into()),
+                                        value
+                                    }
+                                };
+                                self.acquisition.last_scan_mut().unwrap().start_time = value;
                             }
-                        }
+                            b"ion injection time" => {
+                                self.acquisition.last_scan_mut().unwrap().injection_time =
+                                    param.to_f32().map_err(|e| {
+                                        MzMLParserError::from_param_value_parse(
+                                            e,
+                                            state,
+                                            "injection time",
+                                            param.value.to_string(),
+                                        )
+                                    })?;
+                            }
+                            _ => self
+                                .acquisition
+                                .last_scan_mut()
+                                .unwrap()
+                                .add_param(param.into()),
+                        },
                         MzMLParserState::ScanWindowList => self
                             .acquisition
                             .last_scan_mut()
                             .unwrap()
                             .add_param(param.into()),
                         MzMLParserState::ScanWindow => {
-                            self.fill_scan_window(param.into());
+                            self.fill_scan_window(param.into())?;
                         }
                         MzMLParserState::IsolationWindow => {
-                            self.fill_isolation_window(param.into());
+                            self.fill_isolation_window(param.into())?;
                         }
                         MzMLParserState::ProductIsolationWindow => {
-                            self.fill_product_isolation_window(param.into());
+                            self.fill_product_isolation_window(param.into())?;
                         }
                         MzMLParserState::SelectedIon | MzMLParserState::SelectedIonList => {
-                            self.fill_selected_ion(param.into());
+                            self.fill_selected_ion(param.into())?;
                         }
                         MzMLParserState::Activation => {
                             if Activation::is_param_activation(&param) {
@@ -1915,6 +2060,33 @@ impl<
             }
         }
     }
+
+    pub fn reinterpret<C1: CentroidLike, D1: DeconvolutedCentroidLike>(
+        self,
+    ) -> Result<MzMLReaderType<R, C1, D1>, ReinterpretPeakTypesError> {
+        let this: MzMLReaderType<R, C1, D1> = MzMLReaderType {
+            centroid_type: PhantomData::<C1>::default(),
+            deconvoluted_type: PhantomData::<D1>::default(),
+            buffer: self.buffer,
+            state: self.state,
+            chromatogram_index: self.chromatogram_index,
+            handle: self.handle,
+            error: self.error,
+            spectrum_index: self.spectrum_index,
+            file_description: self.file_description,
+            instrument_configurations: self.instrument_configurations,
+            softwares: self.softwares,
+            samples: self.samples,
+            data_processings: self.data_processings,
+            scan_settings: self.scan_settings,
+            reference_param_groups: self.reference_param_groups,
+            detail_level: self.detail_level,
+            run: self.run,
+            num_spectra: self.num_spectra,
+            instrument_id_map: self.instrument_id_map,
+        };
+        Ok(this)
+    }
 }
 
 /// When the underlying stream supports random access, this type can read the index at the end of
@@ -2031,7 +2203,9 @@ impl<
     }
 
     pub fn parse_array_types(&mut self) -> Result<ArrayTypesCollector, MzMLParserError> {
-        let pos = self.stream_position().map_err(|e| MzMLParserError::IOError(self.state, e))?;
+        let pos = self
+            .stream_position()
+            .map_err(|e| MzMLParserError::IOError(self.state, e))?;
         let mut reader = Reader::from_reader(&mut self.handle);
         reader.config_mut().trim_text(true);
         let mut accumulator = ArrayTypesCollector::default();
@@ -2040,13 +2214,9 @@ impl<
             match reader.read_event_into(&mut self.buffer) {
                 Ok(Event::Start(ref e)) => {
                     state = accumulator.start_element(e, state)?;
-                },
+                }
                 Ok(Event::Empty(ref e)) => {
-                    accumulator.empty_element(
-                        e,
-                        state,
-                        reader.buffer_position() as usize
-                    )?;
+                    accumulator.empty_element(e, state, reader.buffer_position() as usize)?;
                 }
                 Ok(Event::End(ref e)) => {
                     let el = accumulator.end_element(e, state)?;
@@ -2061,23 +2231,14 @@ impl<
                     break;
                 }
                 Ok(_) => {}
-                Err(ref err) => {
-                    match err {
-                        XMLError::IllFormed(quick_xml::errors::IllFormedError::MismatchedEndTag {
-                            expected,
-                            found: _found,
-                        }) => {
-                            if expected.is_empty() && state == MzMLParserState::Resume {
-                                continue;
-                            } else {
-                                self.error = Some(Box::new(MzMLParserError::IncompleteElementError(
-                                    String::from_utf8_lossy(&self.buffer).to_string(),
-                                    state,
-                                )));
-                                state = MzMLParserState::ParserError;
-                            }
-                        }
-                        _ => {
+                Err(ref err) => match err {
+                    XMLError::IllFormed(quick_xml::errors::IllFormedError::MismatchedEndTag {
+                        expected,
+                        found: _found,
+                    }) => {
+                        if expected.is_empty() && state == MzMLParserState::Resume {
+                            continue;
+                        } else {
                             self.error = Some(Box::new(MzMLParserError::IncompleteElementError(
                                 String::from_utf8_lossy(&self.buffer).to_string(),
                                 state,
@@ -2085,12 +2246,20 @@ impl<
                             state = MzMLParserState::ParserError;
                         }
                     }
+                    _ => {
+                        self.error = Some(Box::new(MzMLParserError::IncompleteElementError(
+                            String::from_utf8_lossy(&self.buffer).to_string(),
+                            state,
+                        )));
+                        state = MzMLParserState::ParserError;
+                    }
                 },
             }
             self.buffer.clear();
         }
         self.buffer.clear();
-        self.seek(SeekFrom::Start(pos)).map_err(|e| MzMLParserError::IOError(state, e))?;
+        self.seek(SeekFrom::Start(pos))
+            .map_err(|e| MzMLParserError::IOError(state, e))?;
         Ok(accumulator)
     }
 }
@@ -2246,8 +2415,8 @@ impl<
         R: SeekRead,
         C: CentroidLike + BuildFromArrayMap,
         D: DeconvolutedCentroidLike + BuildFromArrayMap,
-    > ArrayTypeDiscovery for MzMLReaderType<R, C, D> {
-
+    > ArrayTypeDiscovery for MzMLReaderType<R, C, D>
+{
     fn discover_spectrum_arrays(&mut self) -> Option<HashMap<(ArrayType, Unit), usize>> {
         self.parse_array_types().ok().map(|v| v.spectrum_counts)
     }
@@ -2262,7 +2431,11 @@ enum IndexRecoveryOperation {
     #[error("An end-of-line character to byte offset mismatch is suspected, the offsets are potentially corrupted")]
     EOLMismatchSuspected,
     #[error("An IO error occurred while trying to verify the byte offset index")]
-    IOFailure(#[from] #[source] io::Error),
+    IOFailure(
+        #[from]
+        #[source]
+        io::Error,
+    ),
 }
 
 impl<
@@ -2282,7 +2455,7 @@ impl<
             debug!("Failed to read index from the end of the file: {}", err);
             match self.seek(SeekFrom::Start(0)) {
                 Ok(_) => {
-                    self.build_index();
+                    self.build_index().expect("Failed to build offset index");
                     return;
                 }
                 Err(error) => {
@@ -2303,7 +2476,7 @@ impl<
                     self.seek(SeekFrom::Start(0)).unwrap_or_else(|e| {
                         panic!("An IO error occurred while trying to recover the index: {e}")
                     });
-                    self.build_index();
+                    self.build_index().expect("Failed to build offset index");
                 }
                 IndexRecoveryOperation::IOFailure(err) => {
                     panic!("An IO error occurred while validating the index: {err}")
@@ -2315,16 +2488,16 @@ impl<
     fn verify_index(&mut self) -> Result<(), IndexRecoveryOperation> {
         let n = self.spectrum_index.len();
         trace!("Verifying offset index of length {n}");
-        let position = self
-            .handle
-            .stream_position()?;
+        let position = self.handle.stream_position()?;
         if n > 0 {
             // Try to pick a spectrum that's close to the beginning of the file to avoid large
             // amounts of wasted scanning for non-linear files, but pick one far enough in it would
             // be affected by byte drift.
             let center = (n / 2).min(100);
             trace!("Checking offset of {center}th spectrum");
-            let s = self.with_detail_level(DetailLevel::MetadataOnly).get_spectrum_by_index(center);
+            let s = self
+                .with_detail_level(DetailLevel::MetadataOnly)
+                .get_spectrum_by_index(center);
             let s_found = s.is_some_and(|s| s.index() == center);
             if s_found {
                 self.seek(SeekFrom::Start(position))?;
@@ -2462,7 +2635,7 @@ impl<
 
     /// Builds an offset index to each `<spectrum>` XML element
     /// by doing a fast pre-scan of the XML file.
-    pub fn build_index(&mut self) -> u64 {
+    pub fn build_index(&mut self) -> io::Result<u64> {
         super::build_spectrum_index(&mut self.handle, &mut self.spectrum_index, &mut self.buffer)
     }
 }
@@ -2482,7 +2655,7 @@ impl<C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFro
         } else {
             self.seek(SeekFrom::Start(0)).unwrap();
             if self.spectrum_index.is_empty() && !self.spectrum_index.init {
-                self.build_index()
+                self.build_index().expect("Failed to build index from stream")
             } else {
                 trace!("Index already constructed, skipping full scan");
                 self.spectrum_index.len() as u64
@@ -2826,7 +2999,7 @@ mod test {
         };
         assert!(!reader.spectrum_index.is_empty());
         let mut reader2 = MzMLReader::new(fs::File::open(path)?);
-        reader2.build_index();
+        reader2.build_index().expect("Failed to build offset index");
         for (k, v) in reader2.spectrum_index.iter() {
             let v2 = reader.spectrum_index.get(k);
             assert_eq!(v2, Some(*v));
@@ -3425,7 +3598,7 @@ mod test {
             0,
             Unit::Millisecond,
         );
-        builder.fill_param_into(param.into(), MzMLParserState::Scan);
+        builder.fill_param_into(param.into(), MzMLParserState::Scan).unwrap();
         assert_eq!(
             builder.acquisition.first_scan().unwrap().injection_time,
             50.0
@@ -3437,11 +3610,11 @@ mod test {
             0,
             Unit::Minute,
         );
-        builder.fill_param_into(param.into(), MzMLParserState::Scan);
+        builder.fill_param_into(param.into(), MzMLParserState::Scan).unwrap();
         assert_eq!(builder.acquisition.first_scan().unwrap().start_time, 50.0);
 
         let param = ScanCombination::NoCombination.to_param();
-        builder.fill_param_into(param, MzMLParserState::ScanList);
+        builder.fill_param_into(param, MzMLParserState::ScanList).unwrap();
         assert_eq!(
             builder.acquisition.combination,
             ScanCombination::NoCombination
@@ -3455,7 +3628,7 @@ mod test {
             1000827,
             Unit::MZ,
         );
-        builder.fill_param_into(param.into(), MzMLParserState::IsolationWindow);
+        builder.fill_param_into(param.into(), MzMLParserState::IsolationWindow).unwrap();
         assert_eq!(builder.isolation_window_mut().target, 50.0);
         assert_eq!(builder.isolation_window_mut().unit(), Unit::MZ);
 
@@ -3466,7 +3639,7 @@ mod test {
             1000794,
             Unit::MZ,
         );
-        builder.fill_param_into(param.into(), MzMLParserState::IsolationWindow);
+        builder.fill_param_into(param.into(), MzMLParserState::IsolationWindow).unwrap();
         assert_eq!(builder.isolation_window_mut().lower_bound, 48.0);
         let param = ControlledVocabulary::MS.const_param(
             "isolation window upper limit",
@@ -3474,7 +3647,7 @@ mod test {
             1000793,
             Unit::MZ,
         );
-        builder.fill_param_into(param.into(), MzMLParserState::IsolationWindow);
+        builder.fill_param_into(param.into(), MzMLParserState::IsolationWindow).unwrap();
         assert_eq!(builder.isolation_window_mut().upper_bound, 52.0);
     }
 }

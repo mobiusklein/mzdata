@@ -10,7 +10,7 @@ pub use spectrum::{
     SpectrumSourceWithMetadata, SpectrumWriter, StreamingSpectrumIterator,
     ArrayTypeDiscovery
 };
-pub use util::{DetailLevelGuard, SeekRead, ResetGuard};
+pub use util::{DetailLevelGuard, SeekRead, ResetGuard, ReinterpretPeakTypesError};
 
 pub use frame::{
     BorrowedGeneric3DIonMobilityFrameSource, Generic3DIonMobilityFrameSource,

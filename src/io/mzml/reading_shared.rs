@@ -7,6 +7,7 @@ use jiff::Timestamp;
 use log::warn;
 use mzdata_bindata::BinaryDataArrayType;
 use mzdata_meta::{FileMetadataConfig, MassSpectrometryRun};
+use mzdata_param::ParamValueParseError;
 use quick_xml::events::{BytesEnd, BytesStart, BytesText};
 use quick_xml::Error as XMLError;
 
@@ -16,17 +17,17 @@ use super::reader::Bytes;
 use crate::io::traits::SeekRead;
 use crate::io::OffsetIndex;
 use crate::meta::{
-    Component, ComponentType, DataProcessing, FileDescription, InstrumentConfiguration, MassSpectrometerFileFormatTerm, NativeSpectrumIdentifierFormatTerm, ProcessingMethod, Sample, ScanSettings, Software, SourceFile
+    Component, ComponentType, DataProcessing, FileDescription, InstrumentConfiguration,
+    MassSpectrometerFileFormatTerm, NativeSpectrumIdentifierFormatTerm, ProcessingMethod, Sample,
+    ScanSettings, Software, SourceFile,
 };
 use crate::params::{curie_to_num, ControlledVocabulary, Param, ParamCow, Unit};
 use crate::prelude::*;
 use crate::spectrum::{bindata::ArrayRetrievalError, ArrayType};
 
-
 pub(crate) fn decode_latin1_escape(value: &[u8]) -> String {
     quick_xml::escape::escape(encoding_rs::mem::decode_latin1(value).as_ref()).into()
 }
-
 
 /**
 The different states the [`MzMLReaderType`](crate::io::mzml::MzMLReaderType) can enter while parsing
@@ -112,7 +113,6 @@ pub enum MzMLParserState {
     EOF,
 }
 
-
 static MZML_TAGS_TO_STATE: phf::Map<&'static [u8], MzMLParserState> = phf::phf_map! {
     b"softwareList" => MzMLParserState::SoftwareList,
     b"precursor" => MzMLParserState::Precursor,
@@ -148,11 +148,9 @@ static MZML_TAGS_TO_STATE: phf::Map<&'static [u8], MzMLParserState> = phf::phf_m
     b"componentList" => MzMLParserState::ComponentList,
 };
 
-
 pub(crate) fn tag_to_state(tag: &[u8]) -> Option<MzMLParserState> {
     MZML_TAGS_TO_STATE.get(tag).copied()
 }
-
 
 impl Display for MzMLParserState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -182,6 +180,19 @@ pub enum MzMLParserError {
     XMLError(MzMLParserState, #[source] XMLError),
     #[error("An XML error {1} was encountered in {0}: {2}")]
     XMLErrorContext(MzMLParserState, #[source] XMLError, String),
+    #[error("Attempting to parse attribute {attribute_name} with value {value} as type {expected_type} failed in {state}")]
+    ValueTypeCoercionError {
+        state: MzMLParserState,
+        attribute_name: String,
+        value: String,
+        expected_type: String,
+    },
+    #[error("Attempting to resolve reference {missing_key} in {collection_name} from state {state} failed")]
+    MissingReferenceError {
+        state: MzMLParserState,
+        collection_name: String,
+        missing_key: String,
+    },
     #[error("An IO error {1} was encountered in {0}")]
     IOError(MzMLParserState, #[source] io::Error),
     #[error("The {0} section is over")]
@@ -189,7 +200,66 @@ pub enum MzMLParserError {
     #[error("Failed to decode {1}: {2} for {0}")]
     ArrayDecodingError(MzMLParserState, ArrayType, ArrayRetrievalError),
     #[error("Reached the end of the file")]
-    EOF
+    EOF,
+}
+
+impl MzMLParserError {
+    pub fn from_int_parse(
+        e: core::num::ParseIntError,
+        state: MzMLParserState,
+        attribute_name: impl ToString,
+        value: impl ToString,
+    ) -> Self {
+        Self::ValueTypeCoercionError {
+            state,
+            attribute_name: attribute_name.to_string(),
+            value: value.to_string(),
+            expected_type: format!("integer ({e})"),
+        }
+    }
+
+    pub fn from_float_parse(
+        e: core::num::ParseIntError,
+        state: MzMLParserState,
+        attribute_name: impl ToString,
+        value: impl ToString,
+    ) -> Self {
+        Self::ValueTypeCoercionError {
+            state,
+            attribute_name: attribute_name.to_string(),
+            value: value.to_string(),
+            expected_type: format!("float ({e})"),
+        }
+    }
+
+    pub fn from_param_value_parse(
+        e: ParamValueParseError,
+        state: MzMLParserState,
+        attribute_name: impl ToString,
+        value: impl ToString,
+    ) -> Self {
+        match e {
+            ParamValueParseError::FailedToExtractFloat(e) => Self::ValueTypeCoercionError {
+                state,
+                attribute_name: attribute_name.to_string(),
+                value: value.to_string(),
+                expected_type: format!("integer ({})", e.unwrap_or_else(|| "N/A".into())),
+            },
+            ParamValueParseError::FailedToExtractInt(e) => Self::ValueTypeCoercionError {
+                state,
+                attribute_name: attribute_name.to_string(),
+                value: value.to_string(),
+                expected_type: format!("float ({})", e.unwrap_or_else(|| "N/A".into())),
+            },
+            ParamValueParseError::FailedToExtractString
+            | ParamValueParseError::FailedToExtractBuffer => Self::ValueTypeCoercionError {
+                state,
+                attribute_name: attribute_name.to_string(),
+                value: value.to_string(),
+                expected_type: "string".into(),
+            },
+        }
+    }
 }
 
 impl From<MzMLParserError> for io::Error {
@@ -250,12 +320,14 @@ pub trait CVParamParse: XMLParseBase {
                         }));
                     }
                     b"cvRef" => {
-                        let cv_id = attr.normalized_value(quick_xml::XmlVersion::Implicit1_0).unwrap_or_else(|e| {
-                            panic!(
-                                "Error decoding CV param reference at {}: {}",
-                                reader_position, e
-                            )
-                        });
+                        let cv_id = attr
+                            .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                            .unwrap_or_else(|e| {
+                                panic!(
+                                    "Error decoding CV param reference at {}: {}",
+                                    reader_position, e
+                                )
+                            });
                         controlled_vocabulary = cv_id
                             .parse::<ControlledVocabulary>()
                             .unwrap_or_else(|_| {
@@ -264,12 +336,14 @@ pub trait CVParamParse: XMLParseBase {
                             .as_option();
                     }
                     b"accession" => {
-                        let v = attr.normalized_value(quick_xml::XmlVersion::Implicit1_0).unwrap_or_else(|e| {
-                            panic!(
-                                "Error decoding CV param accession at {}: {}",
-                                reader_position, e
-                            )
-                        });
+                        let v = attr
+                            .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                            .unwrap_or_else(|e| {
+                                panic!(
+                                    "Error decoding CV param accession at {}: {}",
+                                    reader_position, e
+                                )
+                            });
                         let (_, acc) = curie_to_num(&v);
                         accession = acc;
                     }
@@ -286,12 +360,14 @@ pub trait CVParamParse: XMLParseBase {
                         unit = Unit::from_name(&v);
                     }
                     b"unitAccession" => {
-                        let v = attr.normalized_value(quick_xml::XmlVersion::Implicit1_0).unwrap_or_else(|e| {
-                            panic!(
-                                "Error decoding CV param unit name at {}: {}",
-                                reader_position, e
-                            )
-                        });
+                        let v = attr
+                            .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                            .unwrap_or_else(|e| {
+                                panic!(
+                                    "Error decoding CV param unit name at {}: {}",
+                                    reader_position, e
+                                )
+                            });
                         unit = Unit::from_accession(&v);
                     }
                     b"unitCvRef" => {}
@@ -349,12 +425,14 @@ pub trait CVParamParse: XMLParseBase {
                             .into();
                     }
                     b"cvRef" => {
-                        let cv_id = attr.normalized_value(quick_xml::XmlVersion::Implicit1_0).unwrap_or_else(|e| {
-                            panic!(
-                                "Error decoding CV param reference at {}: {}",
-                                reader_position, e
-                            )
-                        });
+                        let cv_id = attr
+                            .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                            .unwrap_or_else(|e| {
+                                panic!(
+                                    "Error decoding CV param reference at {}: {}",
+                                    reader_position, e
+                                )
+                            });
                         param.controlled_vocabulary = cv_id
                             .parse::<ControlledVocabulary>()
                             .unwrap_or_else(|_| {
@@ -363,12 +441,14 @@ pub trait CVParamParse: XMLParseBase {
                             .as_option();
                     }
                     b"accession" => {
-                        let v = attr.normalized_value(quick_xml::XmlVersion::Implicit1_0).unwrap_or_else(|e| {
-                            panic!(
-                                "Error decoding CV param accession at {}: {}",
-                                reader_position, e
-                            )
-                        });
+                        let v = attr
+                            .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                            .unwrap_or_else(|e| {
+                                panic!(
+                                    "Error decoding CV param accession at {}: {}",
+                                    reader_position, e
+                                )
+                            });
                         let (_, acc) = curie_to_num(&v);
                         param.accession = acc;
                     }
@@ -385,12 +465,14 @@ pub trait CVParamParse: XMLParseBase {
                         unit_name = Some(Unit::from_name(&v));
                     }
                     b"unitAccession" => {
-                        let v = attr.normalized_value(quick_xml::XmlVersion::Implicit1_0).unwrap_or_else(|e| {
-                            panic!(
-                                "Error decoding CV param unit name at {}: {}",
-                                reader_position, e
-                            )
-                        });
+                        let v = attr
+                            .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                            .unwrap_or_else(|e| {
+                                panic!(
+                                    "Error decoding CV param unit name at {}: {}",
+                                    reader_position, e
+                                )
+                            });
                         unit_accession = Some(Unit::from_accession(&v));
                     }
                     b"unitCvRef" => {}
@@ -545,7 +627,10 @@ impl IndexedMzMLIndexExtractor {
                                         Ok(decode_latin1_escape(&attr.value))
                                     })
                                     .unwrap_or_else(|e| {
-                                        panic!("Error decoding idRef on offset {e} from bytes {:?}", attr.value)
+                                        panic!(
+                                            "Error decoding idRef on offset {e} from bytes {:?}",
+                                            attr.value
+                                        )
                                     });
                             }
                         }
@@ -561,8 +646,7 @@ impl IndexedMzMLIndexExtractor {
                         Ok(attr) => {
                             if attr.key.as_ref() == b"name" {
                                 let index_name = attr
-                                    .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                                    .expect("Error decoding idRef")
+                                    .normalized_value(quick_xml::XmlVersion::Implicit1_0)?
                                     .to_string();
                                 match index_name.as_ref() {
                                     "spectrum" => {
@@ -612,11 +696,8 @@ impl IndexedMzMLIndexExtractor {
     ) -> Result<IndexParserState, XMLError> {
         match state {
             IndexParserState::SpectrumIndexList => {
-                let decoded = event
-                    .decode()
-                    .expect("Failed to decode spectrum offset");
-                let bin = quick_xml::escape::unescape(&decoded)
-                    .expect("Failed to unescape spectrum offset");
+                let decoded = event.decode()?;
+                let bin = quick_xml::escape::unescape(&decoded)?;
                 if let Ok(offset) = bin.parse::<u64>() {
                     if !self.last_id.is_empty() {
                         let key = mem::take(&mut self.last_id);
@@ -628,10 +709,8 @@ impl IndexedMzMLIndexExtractor {
             }
             IndexParserState::ChromatogramIndexList => {
                 let decoded = event
-                    .decode()
-                    .expect("Failed to decode chromatogram offset");
-                let bin = quick_xml::escape::unescape(&decoded)
-                    .expect("Failed to unescape chromatogram offset");
+                    .decode()?;
+                let bin = quick_xml::escape::unescape(&decoded)?;
                 if let Ok(offset) = bin.parse::<u64>() {
                     if !self.last_id.is_empty() {
                         let key = mem::take(&mut self.last_id);
@@ -689,8 +768,7 @@ impl MzMLSAX for ArrayTypesCollector {
                 if let Some(tp) = ArrayType::from_accession(curie) {
                     self.current_array_type = Some(tp);
                     self.current_array_unit = param.unit;
-                }
-                else if let Some(dt) = BinaryDataArrayType::from_accession(curie) {
+                } else if let Some(dt) = BinaryDataArrayType::from_accession(curie) {
                     self.current_data_type = Some(dt);
                 }
             }
@@ -713,7 +791,7 @@ impl MzMLSAX for ArrayTypesCollector {
                     self.current_array_type = None;
                     self.current_array_unit = Unit::Unknown;
                     self.in_array = false;
-                },
+                }
                 _ => {}
             }
             Ok(last_elt)
@@ -763,19 +841,26 @@ impl FileMetadataBuilder<'_> {
             self.default_data_processing.clone(),
             self.default_instrument_config.clone(),
             self.default_source_file.clone(),
-            self.start_timestamp.clone());
+            self.start_timestamp.clone(),
+        );
         this.params.extend(self.run_parameters.iter().cloned());
         this
     }
     pub fn as_file_metadata(&self) -> FileMetadataConfig {
         FileMetadataConfig::new(
             self.file_description.clone(),
-            self.instrument_configurations.iter().cloned().map(|v| (v.id, v)).collect(),
+            self.instrument_configurations
+                .iter()
+                .cloned()
+                .map(|v| (v.id, v))
+                .collect(),
             self.softwares.clone(),
             self.samples.clone(),
             self.scan_settings.clone(),
             self.data_processings.clone(),
-            self.make_run(), self.num_spectra)
+            self.make_run(),
+            self.num_spectra,
+        )
     }
 
     pub fn start_element(&mut self, event: &BytesStart, state: MzMLParserState) -> ParserResult {
@@ -792,17 +877,31 @@ impl FileMetadataBuilder<'_> {
                             if attr.key.as_ref() == b"id" {
                                 source_file.id = attr
                                     .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                                    .expect("Error decoding id")
+                                    .map_err(|e| {
+                                        MzMLParserError::XMLErrorContext(state, e, "id".to_string())
+                                    })?
                                     .to_string();
                             } else if attr.key.as_ref() == b"name" {
                                 source_file.name = attr
                                     .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                                    .expect("Error decoding name")
+                                    .map_err(|e| {
+                                        MzMLParserError::XMLErrorContext(
+                                            state,
+                                            e,
+                                            "name".to_string(),
+                                        )
+                                    })?
                                     .to_string();
                             } else if attr.key.as_ref() == b"location" {
                                 source_file.location = attr
                                     .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                                    .expect("Error decoding location")
+                                    .map_err(|e| {
+                                        MzMLParserError::XMLErrorContext(
+                                            state,
+                                            e,
+                                            "location".to_string(),
+                                        )
+                                    })?
                                     .to_string();
                             }
                         }
@@ -823,12 +922,20 @@ impl FileMetadataBuilder<'_> {
                             if attr.key.as_ref() == b"id" {
                                 software.id = attr
                                     .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                                    .expect("Error decoding id")
+                                    .map_err(|e| {
+                                        MzMLParserError::XMLErrorContext(state, e, "id".into())
+                                    })?
                                     .to_string();
                             } else if attr.key.as_ref() == b"version" {
                                 software.version = attr
                                     .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                                    .expect("Error decoding version")
+                                    .map_err(|e| {
+                                        MzMLParserError::XMLErrorContext(
+                                            state,
+                                            e,
+                                            "version".to_string(),
+                                        )
+                                    })?
                                     .to_string();
                             }
                         }
@@ -850,7 +957,9 @@ impl FileMetadataBuilder<'_> {
                             if attr.key.as_ref() == b"id" {
                                 let key = attr
                                     .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                                    .expect("Error decoding id")
+                                    .map_err(|e| {
+                                        MzMLParserError::XMLErrorContext(state, e, "id".to_string())
+                                    })?
                                     .to_string();
                                 self.reference_param_groups.entry(key.clone()).or_default();
                                 self.last_group = key;
@@ -870,24 +979,34 @@ impl FileMetadataBuilder<'_> {
                 let mut ic = InstrumentConfiguration::default();
                 for attr_parsed in event.attributes() {
                     match attr_parsed {
-                        Ok(attr) => {
-                            match attr.key.as_ref() {
-                                b"id" => {
-                                    let name = attr.normalized_value(quick_xml::XmlVersion::Implicit1_0).expect("Error decoding id");
-                                    ic.id = self
-                                        .instrument_id_map
-                                        .as_mut()
-                                        .expect("An instrument ID map was not provided")
-                                        .get(name.as_ref());
-                                    ic.name = Some(name.to_string());
-                                }
-                                b"scanSettingsRef" => {
-                                    let name = attr.normalized_value(quick_xml::XmlVersion::Implicit1_0).expect("Error decoding id");
-                                    ic.scan_settings_reference = Some(name.to_string());
-                                }
-                                _ => {}
+                        Ok(attr) => match attr.key.as_ref() {
+                            b"id" => {
+                                let name = attr
+                                    .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                                    .map_err(|e| {
+                                        MzMLParserError::XMLErrorContext(state, e, "id".to_string())
+                                    })?;
+                                ic.id = self
+                                    .instrument_id_map
+                                    .as_mut()
+                                    .expect("An instrument ID map was not provided")
+                                    .get(name.as_ref());
+                                ic.name = Some(name.to_string());
                             }
-                        }
+                            b"scanSettingsRef" => {
+                                let name = attr
+                                    .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                                    .map_err(|e| {
+                                        MzMLParserError::XMLErrorContext(
+                                            state,
+                                            e,
+                                            "scanSettingsRef".to_string(),
+                                        )
+                                    })?;
+                                ic.scan_settings_reference = Some(name.to_string());
+                            }
+                            _ => {}
+                        },
                         Err(msg) => {
                             return Err(self.handle_xml_error(msg.into(), state));
                         }
@@ -906,11 +1025,19 @@ impl FileMetadataBuilder<'_> {
                     match attr_parsed {
                         Ok(attr) => {
                             if attr.key.as_ref() == b"order" {
-                                source.order = attr
+                                let order = attr
                                     .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                                    .expect("Error decoding order")
-                                    .parse()
-                                    .expect("Failed to parse integer from `order`");
+                                    .map_err(|e| {
+                                        MzMLParserError::XMLErrorContext(
+                                            state,
+                                            e,
+                                            "order".to_string(),
+                                        )
+                                    })?;
+
+                                source.order = order.parse().map_err(|e| {
+                                    MzMLParserError::from_int_parse(e, state, "order", order)
+                                })?;
                             }
                         }
                         Err(msg) => {
@@ -934,11 +1061,19 @@ impl FileMetadataBuilder<'_> {
                     match attr_parsed {
                         Ok(attr) => {
                             if attr.key.as_ref() == b"order" {
-                                analyzer.order = attr
+                                let order = attr
                                     .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                                    .expect("Error decoding order")
-                                    .parse()
-                                    .expect("Failed to parse integer from `order`");
+                                    .map_err(|e| {
+                                        MzMLParserError::XMLErrorContext(
+                                            state,
+                                            e,
+                                            "order".to_string(),
+                                        )
+                                    })?;
+
+                                analyzer.order = order.parse().map_err(|e| {
+                                    MzMLParserError::from_int_parse(e, state, "order", order)
+                                })?;
                             }
                         }
                         Err(msg) => {
@@ -962,11 +1097,19 @@ impl FileMetadataBuilder<'_> {
                     match attr_parsed {
                         Ok(attr) => {
                             if attr.key.as_ref() == b"order" {
-                                detector.order = attr
+                                let order = attr
                                     .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                                    .expect("Error decoding order")
-                                    .parse()
-                                    .expect("Failed to parse integer from `order`");
+                                    .map_err(|e| {
+                                        MzMLParserError::XMLErrorContext(
+                                            state,
+                                            e,
+                                            "order".to_string(),
+                                        )
+                                    })?;
+
+                                detector.order = order.parse().map_err(|e| {
+                                    MzMLParserError::from_int_parse(e, state, "order", order)
+                                })?;
                             }
                         }
                         Err(msg) => {
@@ -990,12 +1133,20 @@ impl FileMetadataBuilder<'_> {
                             if attr.key.as_ref() == b"id" {
                                 sample.id = attr
                                     .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                                    .expect("Error decoding id")
+                                    .map_err(|e| {
+                                        MzMLParserError::XMLErrorContext(state, e, "id".to_string())
+                                    })?
                                     .to_string();
                             } else if attr.key.as_ref() == b"name" {
                                 sample.name = Some(
                                     attr.normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                                        .expect("Error decoding name")
+                                        .map_err(|e| {
+                                            MzMLParserError::XMLErrorContext(
+                                                state,
+                                                e,
+                                                "name".to_string(),
+                                            )
+                                        })?
                                         .to_string(),
                                 );
                             }
@@ -1018,7 +1169,9 @@ impl FileMetadataBuilder<'_> {
                             if attr.key.as_ref() == b"id" {
                                 dp.id = attr
                                     .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                                    .expect("Error decoding id")
+                                    .map_err(|e| {
+                                        MzMLParserError::XMLErrorContext(state, e, "id".to_string())
+                                    })?
                                     .to_string();
                                 has_id = true;
                             }
@@ -1040,15 +1193,28 @@ impl FileMetadataBuilder<'_> {
                     match attr_parsed {
                         Ok(attr) => {
                             if attr.key.as_ref() == b"order" {
-                                method.order = attr
+                                let order = attr
                                     .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                                    .expect("Error decoding order")
-                                    .parse()
-                                    .expect("Failed to parse order");
+                                    .map_err(|e| {
+                                        MzMLParserError::XMLErrorContext(
+                                            state,
+                                            e,
+                                            "order".to_string(),
+                                        )
+                                    })?;
+                                method.order = order.parse().map_err(|e| {
+                                    MzMLParserError::from_int_parse(e, state, "order", order)
+                                })?;
                             } else if attr.key.as_ref() == b"softwareRef" {
                                 method.software_reference = attr
                                     .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                                    .expect("Error decoding softwareRef")
+                                    .map_err(|e| {
+                                        MzMLParserError::XMLErrorContext(
+                                            state,
+                                            e,
+                                            "softwareRef".to_string(),
+                                        )
+                                    })?
                                     .to_string();
                             }
                         }
@@ -1071,7 +1237,9 @@ impl FileMetadataBuilder<'_> {
                         b"id" => {
                             self.run_id = Some(
                                 attr.normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                                    .expect("Error decoding run ID")
+                                    .map_err(|e| {
+                                        MzMLParserError::XMLErrorContext(state, e, "id".to_string())
+                                    })?
                                     .to_string(),
                             );
                             has_id = true;
@@ -1079,21 +1247,39 @@ impl FileMetadataBuilder<'_> {
                         b"defaultInstrumentConfigurationRef" => {
                             let value = attr
                                 .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                                .expect("Error decoding default instrument configuration ID");
+                                .map_err(|e| {
+                                MzMLParserError::XMLErrorContext(
+                                    state,
+                                    e,
+                                    "defaultInstrumentConfigurationRef".to_string(),
+                                )
+                            })?;
                             self.default_instrument_config =
                                 self.instrument_id_map.as_mut().map(|m| m.get(&value));
                         }
                         b"defaultSourceFileRef" => {
                             self.default_source_file = Some(
                                 attr.normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                                    .expect("Error decoding default source file reference")
+                                    .map_err(|e| {
+                                        MzMLParserError::XMLErrorContext(
+                                            state,
+                                            e,
+                                            "defaultSourceFileRef".to_string(),
+                                        )
+                                    })?
                                     .to_string(),
                             );
                         }
                         b"startTimeStamp" => {
                             let val = attr
                                 .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                                .expect("Error decoding start timestamp");
+                                .map_err(|e| {
+                                    MzMLParserError::XMLErrorContext(
+                                        state,
+                                        e,
+                                        "startTimeStamp".to_string(),
+                                    )
+                                })?;
                             let val = val.parse().inspect_err(
                                 |e| {
                                     log::error!("Expected a dateTime value conforming to ISO 8601 standard: {e}");
@@ -1113,18 +1299,28 @@ impl FileMetadataBuilder<'_> {
                 for attr in event.attributes().flatten() {
                     match attr.key.as_ref() {
                         b"count" => {
-                            self.num_spectra = attr.normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                                    .expect("Error decoding spectrum list size")
-                                    .parse()
-                                    .map_err(|e| {
-                                        log::error!("Error parsing spectrum list size: {e}");
-                                        e
-                                    }).ok();
+                            self.num_spectra = attr
+                                .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                                .map_err(|e| {
+                                    MzMLParserError::XMLErrorContext(state, e, "count".to_string())
+                                })?
+                                .parse()
+                                .map_err(|e| {
+                                    log::error!("Error parsing spectrum list size: {e}");
+                                    e
+                                })
+                                .ok();
                         }
                         b"defaultDataProcessingRef" => {
                             let value = attr
                                 .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                                .expect("Error decoding default instrument configuration ID");
+                                .map_err(|e| {
+                                MzMLParserError::XMLErrorContext(
+                                    state,
+                                    e,
+                                    "defaultDataProcessingRef".to_string(),
+                                )
+                            })?;
                             self.default_data_processing = Some(value.to_string())
                         }
                         _ => {}
@@ -1132,9 +1328,7 @@ impl FileMetadataBuilder<'_> {
                 }
                 return Ok(MzMLParserState::SpectrumList);
             }
-            b"scanSettingsList" => {
-                return Ok(MzMLParserState::ScanSettingsList)
-            }
+            b"scanSettingsList" => return Ok(MzMLParserState::ScanSettingsList),
             b"scanSettings" => {
                 let mut settings = ScanSettings::default();
                 let mut has_id = false;
@@ -1144,7 +1338,9 @@ impl FileMetadataBuilder<'_> {
                             if attr.key.as_ref() == b"id" {
                                 settings.id = attr
                                     .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                                    .expect("Error decoding id")
+                                    .map_err(|e| {
+                                        MzMLParserError::XMLErrorContext(state, e, "id".to_string())
+                                    })?
                                     .to_string();
                                 has_id = true;
                             }
@@ -1158,17 +1354,17 @@ impl FileMetadataBuilder<'_> {
                     log::error!("scanSettings did not have an id attribute");
                 }
                 self.scan_settings.push(settings);
-                return Ok(MzMLParserState::ScanSettings)
+                return Ok(MzMLParserState::ScanSettings);
             }
-            b"sourceFileRefList" => {
-                return Ok(MzMLParserState::SourceFileRefList)
-            }
-            b"targetList" => {
-                return Ok(MzMLParserState::TargetList)
-            }
+            b"sourceFileRefList" => return Ok(MzMLParserState::SourceFileRefList),
+            b"targetList" => return Ok(MzMLParserState::TargetList),
             b"target" => {
-                self.scan_settings.last_mut().unwrap().targets.push(Default::default());
-                return Ok(MzMLParserState::Target)
+                self.scan_settings
+                    .last_mut()
+                    .unwrap()
+                    .targets
+                    .push(Default::default());
+                return Ok(MzMLParserState::Target);
             }
             _ => {}
         }
@@ -1235,7 +1431,13 @@ impl FileMetadataBuilder<'_> {
                 self.scan_settings.last_mut().unwrap().add_param(param);
             }
             MzMLParserState::Target => {
-                self.scan_settings.last_mut().unwrap().targets.last_mut().unwrap().add_param(param);
+                self.scan_settings
+                    .last_mut()
+                    .unwrap()
+                    .targets
+                    .last_mut()
+                    .unwrap()
+                    .add_param(param);
             }
             _ => {}
         }
@@ -1265,7 +1467,13 @@ impl FileMetadataBuilder<'_> {
                                 if attr.key.as_ref() == b"ref" {
                                     ic.software_reference = attr
                                         .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                                        .expect("Error decoding software reference")
+                                        .map_err(|e| {
+                                            MzMLParserError::XMLErrorContext(
+                                                state,
+                                                e,
+                                                "ref".to_string(),
+                                            )
+                                        })?
                                         .to_string();
                                 }
                             }
@@ -1283,13 +1491,23 @@ impl FileMetadataBuilder<'_> {
                             if attr.key.as_ref() == b"ref" {
                                 let group_id = attr
                                     .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                                    .expect("Error decoding reference group")
+                                    .map_err(|e| {
+                                        MzMLParserError::XMLErrorContext(
+                                            state,
+                                            e,
+                                            "ref".to_string(),
+                                        )
+                                    })?
                                     .to_string();
 
                                 let param_group = match self.reference_param_groups.get(&group_id) {
                                     Some(params) => params.clone(),
                                     None => {
-                                        panic!("Encountered a referenceableParamGroupRef without a group definition")
+                                        return Err(MzMLParserError::MissingReferenceError {
+                                            state,
+                                            collection_name: "ReferenceableParamGroup".to_string(),
+                                            missing_key: group_id.clone(),
+                                        })
                                     }
                                 };
 
@@ -1311,10 +1529,17 @@ impl FileMetadataBuilder<'_> {
                         match attr_parsed {
                             Ok(attr) => {
                                 if attr.key.as_ref() == b"ref" {
-                                    settings.source_file_refs.push(attr
-                                        .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                                        .expect("Error decoding software reference")
-                                        .to_string());
+                                    settings.source_file_refs.push(
+                                        attr.normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                                            .map_err(|e| {
+                                                MzMLParserError::XMLErrorContext(
+                                                    state,
+                                                    e,
+                                                    "ref".to_string(),
+                                                )
+                                            })?
+                                            .to_string(),
+                                    );
                                 }
                             }
                             Err(msg) => {
@@ -1411,9 +1636,8 @@ pub fn build_spectrum_index<R: SeekRead>(
     handle: &mut io::BufReader<R>,
     spectrum_index: &mut OffsetIndex,
     buffer: &mut Bytes,
-) -> u64 {
+) -> io::Result<u64> {
     build_spectrum_index_impl(handle, spectrum_index, buffer, false)
-        .expect("Failed to build spectrum index")
 }
 
 #[cfg(feature = "imzml")]
@@ -1431,11 +1655,13 @@ fn build_spectrum_index_impl<R: SeekRead>(
     buffer: &mut Bytes,
     stop_on_xml_error: bool,
 ) -> io::Result<u64> {
-    use quick_xml::{events::Event, Reader};
     use log::trace;
+    use quick_xml::{events::Event, Reader};
 
     let start = handle.stream_position()?;
-    trace!("Starting to build offset index by traversing the file, storing last position as {start}");
+    trace!(
+        "Starting to build offset index by traversing the file, storing last position as {start}"
+    );
     handle.seek(SeekFrom::Start(0))?;
     let mut reader = Reader::from_reader(&mut *handle);
     reader.config_mut().trim_text(true);
@@ -1451,7 +1677,9 @@ fn build_spectrum_index_impl<R: SeekRead>(
                                 if attr.key.as_ref() == b"id" {
                                     let scan_id = attr
                                         .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                                        .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?
+                                        .map_err(|err| {
+                                            io::Error::new(io::ErrorKind::InvalidData, err)
+                                        })?
                                         .to_string();
                                     // This count is off by 2 because somehow the < and > bytes are removed?
                                     spectrum_index.insert(

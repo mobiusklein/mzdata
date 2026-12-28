@@ -100,7 +100,7 @@ const SOURCE_FILE_ID: &str = "RAW1";
 pub(crate) mod sealed {
     use std::path::Path;
 
-    use crate::spectrum::{bindata::to_bytes, IsolationWindowState};
+    use crate::{io::traits::ReinterpretPeakTypesError, spectrum::{IsolationWindowState, bindata::to_bytes}};
 
     use super::*;
     use mzdata_param::curie;
@@ -484,6 +484,28 @@ pub(crate) mod sealed {
                 None
             }
         }
+
+        pub fn reinterpret<C1: CentroidLike + From<CentroidPeak>, D1: DeconvolutedCentroidLike>(
+            self,
+        ) -> Result<ThermoRawReaderType<C1, D1>, ReinterpretPeakTypesError> {
+            Ok(ThermoRawReaderType {
+                path: self.path,
+                detail_level: self.detail_level,
+                handle: self.handle,
+                index: self.index,
+                spectrum_index: self.spectrum_index,
+                components_to_instrument_id: self.components_to_instrument_id,
+                file_description: self.file_description,
+                instrument_configurations: self.instrument_configurations,
+                softwares: self.softwares,
+                samples: self.samples,
+                data_processings: self.data_processings,
+                ms_run: self.ms_run,
+                load_extended_spectrum_data: self.load_extended_spectrum_data,
+                _c: Default::default(),
+                _d: Default::default(),
+            })
+        }
     }
 
     fn ionization_mode_to_inlet(value: IonizationMode) -> Option<Param> {
@@ -597,7 +619,7 @@ pub(crate) mod sealed {
         ) -> io::Result<FileDescription> {
             let mut sf = SourceFile::default();
             let description = thermo_file_description;
-            sf.name = path.file_name().unwrap().to_string_lossy().to_string();
+            sf.name = path.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
             sf.location = format!(
                 "file://{}",
                 path.canonicalize()?.parent().unwrap().display()

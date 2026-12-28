@@ -25,10 +25,7 @@ use super::super::{
 };
 
 use crate::{
-    io::traits::ArrayTypeDiscovery,
-    meta::{FileDescription, MSDataFileMetadata},
-    params::Value,
-    prelude::SpectrumLike,
+    io::traits::{ArrayTypeDiscovery, ReinterpretPeakTypesError}, meta::{FileDescription, MSDataFileMetadata}, params::Value, prelude::SpectrumLike,
 };
 
 use crate::params::{ControlledVocabulary, Param, ParamDescribed};
@@ -402,7 +399,7 @@ impl MGFIndexing for TPPTitleParsingScanNumberIndexing {
 pub struct MGFReaderType<
     R: io::Read,
     C: CentroidLike = CentroidPeak,
-    D: DeconvolutedCentroidLike + From<DeconvolutedPeak> = DeconvolutedPeak,
+    D: DeconvolutedCentroidLike = DeconvolutedPeak,
 > {
     pub handle: io::BufReader<R>,
     pub state: MGFParserState,
@@ -854,6 +851,22 @@ impl<
             read_counter: 0,
             indexing: Box::new(DefaultTitleIndexing()),
         }
+    }
+
+    pub fn reinterpret<C1: CentroidLike, D1: DeconvolutedCentroidLike>(self) -> Result<MGFReaderType<R, C1, D1>, ReinterpretPeakTypesError> {
+        Ok(MGFReaderType {
+            handle: self.handle,
+            state: self.state,
+            offset: self.offset,
+            error: self.error,
+            index: self.index,
+            file_metadata: self.file_metadata,
+            read_counter: self.read_counter,
+            detail_level: self.detail_level,
+            centroid_type: PhantomData,
+            deconvoluted_type: PhantomData,
+            indexing: self.indexing,
+        })
     }
 }
 
