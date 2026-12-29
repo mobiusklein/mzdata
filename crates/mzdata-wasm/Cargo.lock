@@ -623,7 +623,7 @@ dependencies = [
 
 [[package]]
 name = "mzdata"
-version = "0.70.0"
+version = "0.72.1"
 dependencies = [
  "base64-simd",
  "bitflags",
@@ -658,7 +658,7 @@ dependencies = [
 
 [[package]]
 name = "mzdata-bindata"
-version = "0.70.0"
+version = "0.72.1"
 dependencies = [
  "base64-simd",
  "bytemuck",
@@ -677,7 +677,7 @@ dependencies = [
 
 [[package]]
 name = "mzdata-meta"
-version = "0.70.0"
+version = "0.72.1"
 dependencies = [
  "bitflags",
  "jiff",
@@ -694,7 +694,7 @@ dependencies = [
 
 [[package]]
 name = "mzdata-param"
-version = "0.70.0"
+version = "0.72.1"
 dependencies = [
  "log",
  "serde",
@@ -704,7 +704,7 @@ dependencies = [
 
 [[package]]
 name = "mzdata-spectrum"
-version = "0.70.0"
+version = "0.72.1"
 dependencies = [
  "identity-hash",
  "log",
@@ -722,7 +722,7 @@ dependencies = [
 
 [[package]]
 name = "mzdata-wasm"
-version = "0.70.0"
+version = "0.72.1"
 dependencies = [
  "bytes",
  "console_error_panic_hook",

@@ -9,18 +9,22 @@ name = "pymzdata"
 crate-type = ["cdylib"]
 
 [features]
+default = [
+    "thermo", "bruker_tdf", "nalgebra", "numpress", "proxi",
+    "zstd", "imzml"
+]
 
-thermo = []
-bruker_tdf = []
-numpress = []
-nalgebra = []
-proxi = []
-zstd = []
-imzml = []
+thermo = ["mzdata/thermo"]
+bruker_tdf = ["mzdata/bruker_tdf", "mzdata/nalgebra"]
+numpress = ["mzdata/numpress"]
+nalgebra = ["mzdata/nalgebra"]
+proxi = ["mzdata/proxi"]
+zstd = ["mzdata/zstd"]
+imzml = ["mzdata/imzml"]
 
 [dependencies]
 pyo3 = { version = "0.29.0", features = ["extension-module", "abi3-py39", "serde"] }
-mzdata = { path = "../../", version = "0.72.1", default-features = false, features = ["mzml", "mgf", "nalgebra", "bruker_tdf", "thermo", "zlib-rs", "proxi", "imzml", "numpress"] }
+mzdata = { path = "../../", version = "0.72.1", default-features = false, features = ["mzml", "mgf", "zlib-rs", ] }
 mzpeaks = { version = ">=1.0.6,<1.1.0" }
 numpy = "0.29.0"
 serde-pyobject = "0.8.0"

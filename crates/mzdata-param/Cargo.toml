@@ -4,6 +4,7 @@ version = { workspace = true }
 edition = "2024"
 
 include = ["src/**/*", "test/**/*", "examples/**/*", "README.md"]
+exclude = ["CLAUDE.md"]
 
 license.workspace = true
 repository.workspace = true

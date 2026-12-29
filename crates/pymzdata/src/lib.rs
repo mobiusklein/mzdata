@@ -33,5 +33,6 @@ fn pymzdata(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<spectrum::PySignalContinuity>()?;
     m.add_class::<reader::PyMZReader>()?;
     m.add_class::<reader::PyIMMZReader>()?;
+    m.add_class::<reader::PyDetailLevel>()?;
     Ok(())
 }

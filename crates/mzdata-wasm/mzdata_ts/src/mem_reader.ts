@@ -52,7 +52,7 @@ export class MZReader {
   }
 
   fileFormat() {
-    this.reader.file_format;
+    return this.reader.file_format;
   }
 
   setDataLoading(value: boolean) {
@@ -102,7 +102,7 @@ export class MZReader {
 
   asIonMobilityReader() {
     return this.reader.as_ion_mobility_reader().then((reader) => {
-      reader === undefined ? null : IMMZReader.__wrap(reader);
+      return reader === undefined ? null : IMMZReader.__wrap(reader);
     })
   }
 }

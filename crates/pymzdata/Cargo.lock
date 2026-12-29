@@ -1667,7 +1667,7 @@ dependencies = [
 
 [[package]]
 name = "mzdata"
-version = "0.70.2"
+version = "0.72.1"
 dependencies = [
  "base64-simd",
  "bitflags 2.11.0",
@@ -1700,11 +1700,12 @@ dependencies = [
  "thiserror 2.0.18",
  "timsrust",
  "uuid",
+ "zstd 0.13.3",
 ]
 
 [[package]]
 name = "mzdata-bindata"
-version = "0.70.2"
+version = "0.72.1"
 dependencies = [
  "base64-simd",
  "bytemuck",
@@ -1720,11 +1721,12 @@ dependencies = [
  "serde_json",
  "serde_with",
  "thiserror 2.0.18",
+ "zstd 0.13.3",
 ]
 
 [[package]]
 name = "mzdata-meta"
-version = "0.70.2"
+version = "0.72.1"
 dependencies = [
  "bitflags 2.11.0",
  "jiff 1.1.0",
@@ -1741,7 +1743,7 @@ dependencies = [
 
 [[package]]
 name = "mzdata-param"
-version = "0.70.2"
+version = "0.72.1"
 dependencies = [
  "log",
  "serde",
@@ -1751,7 +1753,7 @@ dependencies = [
 
 [[package]]
 name = "mzdata-spectrum"
-version = "0.70.2"
+version = "0.72.1"
 dependencies = [
  "identity-hash",
  "log",
@@ -2191,7 +2193,7 @@ dependencies = [
 
 [[package]]
 name = "pymzdata"
-version = "0.70.2"
+version = "0.72.1"
 dependencies = [
  "mzdata",
  "mzpeaks",
