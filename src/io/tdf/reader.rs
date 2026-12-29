@@ -10,7 +10,6 @@ use mzdata_meta::FileMetadataConfig;
 use mzdata_param::ControlledVocabulary::MS;
 use mzpeaks::peak::IonMobilityAwareCentroidPeak;
 
-#[allow(unused)]
 use crate::io::checksum_file;
 
 use crate::{
@@ -330,7 +329,26 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
         path: P,
         detail_level: DetailLevel,
     ) -> Result<Self, timsrust::TimsRustError> {
-        let path = path.as_ref();
+        Self::open(path.as_ref(), detail_level, !cfg!(debug_assertions))
+    }
+
+    /// Open a TDF directory and choose whether to compute source file SHA-1 checksums.
+    ///
+    /// Pass `false` to skip reading all of `analysis.tdf` and `analysis.tdf_bin` for
+    /// checksums. Both source file descriptions are still included in the metadata.
+    /// [`Self::new`] computes checksums only when debug assertions are disabled.
+    pub fn new_with_checksums<P: AsRef<Path>>(
+        path: P,
+        compute_checksums: bool,
+    ) -> Result<Self, TimsRustError> {
+        Self::open(path.as_ref(), DetailLevel::Full, compute_checksums)
+    }
+
+    fn open(
+        path: &Path,
+        detail_level: DetailLevel,
+        compute_checksums: bool,
+    ) -> Result<Self, TimsRustError> {
         let tdf_path = path.join("analysis.tdf");
         if !tdf_path.exists() {
             return Err(timsrust::TimsRustError::FrameReaderError(
@@ -375,7 +393,7 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
 
         this.build_index()
             .map_err(|e| TimsRustError::FrameReaderError(FrameReaderError::SqlError(e.into())))?;
-        this.build_metadata()
+        this.build_metadata(compute_checksums)
             .map_err(|e| timsrust::readers::MetadataReaderError::ParseError(e.to_string()))?;
 
         Ok(this)
@@ -893,7 +911,7 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
 impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownCharge>
     TDFFrameReaderType<C, D>
 {
-    fn build_file_description(&self) -> io::Result<FileDescription> {
+    fn build_file_description(&self, compute_checksums: bool) -> io::Result<FileDescription> {
         let mut descr = FileDescription::default();
 
         let (ms1_count, msn_count) = self.entry_index.iter().fold((0, 0), |(ms1, msn), entry| {
@@ -925,12 +943,13 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
         let mut sf = SourceFile::from_path(&self.metadata.path)?;
         sf.file_format = Some(MassSpectrometerFileFormatTerm::BrukerTDF.into());
         sf.id_format = Some(NativeSpectrumIdentifierFormatTerm::BrukerTDFNativeIDFormat.into());
-        #[cfg(not(debug_assertions))]
-        sf.add_param(ControlledVocabulary::MS.param_val(
-            1000569u32,
-            "SHA-1",
-            checksum_file(&self.metadata.path)?,
-        ));
+        if compute_checksums {
+            sf.add_param(ControlledVocabulary::MS.param_val(
+                1000569u32,
+                "SHA-1",
+                checksum_file(&self.metadata.path)?,
+            ));
+        }
         sf.id = self
             .metadata
             .path
@@ -944,12 +963,13 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
             let mut sf = SourceFile::from_path(&tdf_bin)?;
             sf.file_format = Some(MassSpectrometerFileFormatTerm::BrukerTDF.into());
             sf.id_format = Some(NativeSpectrumIdentifierFormatTerm::BrukerTDFNativeIDFormat.into());
-            #[cfg(not(debug_assertions))]
-            sf.add_param(ControlledVocabulary::MS.param_val(
-                1000569u32,
-                "SHA-1",
-                checksum_file(&tdf_bin)?,
-            ));
+            if compute_checksums {
+                sf.add_param(ControlledVocabulary::MS.param_val(
+                    1000569u32,
+                    "SHA-1",
+                    checksum_file(&tdf_bin)?,
+                ));
+            }
             sf.id = tdf_bin
                 .file_name()
                 .map(|s| s.to_string_lossy().to_string())
@@ -1122,9 +1142,9 @@ impl<C: FeatureLike<MZ, IonMobility>, D: FeatureLike<Mass, IonMobility> + KnownC
         })
     }
 
-    fn build_metadata(&mut self) -> io::Result<()> {
+    fn build_metadata(&mut self, compute_checksums: bool) -> io::Result<()> {
         let metadata = self.tdf_reader.metadata().map_err(io::Error::other)?;
-        let file_description = self.build_file_description()?;
+        let file_description = self.build_file_description(compute_checksums)?;
 
         *self.file_metadata.softwares_mut() = self.build_software_from_metadata(&metadata);
         let ic = self.build_instrument_configuration(&metadata);
@@ -1529,6 +1549,18 @@ impl<
 {
     pub fn new<P: AsRef<Path>>(path: P) -> Result<Self, TimsRustError> {
         Self::new_with_peak_merging_tolerance(path, PEAK_MERGE_TOLERANCE, false)
+    }
+
+    /// Open a TDF directory with the default peak merging settings and choose
+    /// whether to compute source file SHA-1 checksums.
+    ///
+    /// See [`TDFFrameReaderType::new_with_checksums`] for details.
+    pub fn new_with_checksums<P: AsRef<Path>>(
+        path: P,
+        compute_checksums: bool,
+    ) -> Result<Self, TimsRustError> {
+        TDFFrameReaderType::<C, D>::new_with_checksums(path, compute_checksums)
+            .map(|reader| reader.into_spectrum_reader())
     }
 
     pub fn new_with_peak_merging_tolerance<P: AsRef<Path>>(
