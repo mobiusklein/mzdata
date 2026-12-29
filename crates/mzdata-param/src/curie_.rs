@@ -243,7 +243,8 @@ impl<'a> ControlledVocabulary {
 
 /// An error describing a failure to map a controlled vocabulary identifier
 /// to a known namespace
-#[derive(Debug, Clone, Error, PartialEq)]
+#[derive(Debug, Clone, Error, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum ControlledVocabularyResolutionError {
     /// The namespace prefix (e.g. `"MS"`) was not one of the recognized [`ControlledVocabulary`] values.
     #[error("Unrecognized controlled vocabulary {0}")]
@@ -518,5 +519,58 @@ pub fn curie_to_num(curie: &str) -> (Option<ControlledVocabulary>, Option<Access
         }
     } else {
         (prefix, None)
+    }
+}
+
+
+/// Describe a specific marked version of a controlled vocabulary as read in a file.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ControlledVocabularyReference {
+    /// The human-readable name for the controlled vocabulary
+    pub full_name: String,
+    /// The short form identifier for the controlled vocabulary
+    pub id: String,
+    /// The version identifier for the controlled vocabulary, formatted by the creator
+    pub version: String,
+    /// The (hopefully stable) URL for the controlled vocabulary
+    pub uri: String,
+    /// The resolved vocabulary handle
+    resolved: Result<ControlledVocabulary, ControlledVocabularyResolutionError>
+}
+
+impl From<ControlledVocabulary> for ControlledVocabularyReference {
+    fn from(value: ControlledVocabulary) -> Self {
+        Self {
+            full_name: value.prefix().to_string(),
+            id: value.prefix().to_string(),
+            version: String::default(),
+            uri: String::default(),
+            resolved: Ok(value)
+        }
+    }
+}
+
+impl ControlledVocabularyReference {
+    pub fn new(full_name: String, id: String, version: String, uri: String) -> Self {
+        let mut this = Self { full_name, id, version, uri, resolved: Err(ControlledVocabularyResolutionError::UnknownControlledVocabularyCode(0)) };
+        this.resolved = this.id.parse();
+        this
+    }
+
+    pub fn with_version(mut self, version: impl ToString) -> Self {
+        self.version = version.to_string();
+        self
+    }
+
+    pub fn with_uri(mut self, uri: impl ToString) -> Self {
+        self.uri = uri.to_string();
+        self
+    }
+
+    /// Get the resolved [`ControlledVocabulary`] instance for this reference, or the error if not
+    /// available.
+    pub fn resolve(&self) -> Result<&ControlledVocabulary, &ControlledVocabularyResolutionError> {
+        self.resolved.as_ref()
     }
 }

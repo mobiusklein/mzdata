@@ -264,6 +264,15 @@ impl MSVocabulary {
         Self::init().version()
     }
 
+    pub fn cv_reference() -> ControlledVocabularyReference {
+        let cv = Self::init();
+        let version = cv.version();
+        let url = Self::files()[0].url.unwrap();
+        ControlledVocabularyReference::from(ControlledVocabulary::MS)
+            .with_uri(url)
+            .with_version(version.version.clone().unwrap_or_default())
+    }
+
     /// Update the PSI-MS vocabulary to the version at the provided path. This will update
     /// the parsed cache on disk and attempt to set the global in-memory representation to
     /// use this version.

@@ -147,6 +147,7 @@ pub(crate) mod curie_;
 pub use curie_::{
     AccessionCodeParseError, AccessionIntCode, CURIE, CURIEParsingError, ControlledVocabulary,
     ControlledVocabularyResolutionError, curie_to_num,
+    ControlledVocabularyReference,
 };
 
 #[cfg(feature = "cv")]
