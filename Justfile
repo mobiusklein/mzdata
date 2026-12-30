@@ -91,7 +91,14 @@ release tag: (patch-version) (changelog tag)
     git commit -m "chore: update changelog"
     git tag {{tag}}
 
-    cargo publish --allow-dirty -p mzdata-param -p mzdata-bindata -p mzdata-meta -p mzdata-spectrum -p mzdata-io-traits -p mzdata
+    cargo publish --allow-dirty \
+        -p mzdata-param \
+        -p mzdata-bindata \
+        -p mzdata-meta \
+        -p mzdata-spectrum \
+        -p mzdata-io-traits \
+        -p mzdata-thermo \
+        -p mzdata
     cd crates/mzdata-spectra && cargo publish --allow-dirty
 
 

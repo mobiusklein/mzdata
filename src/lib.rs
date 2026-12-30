@@ -67,9 +67,9 @@
 //! The [`mzsignal`](mzsignal) crate provides signal processing, peak picking, and feature finding funcitonality. Part of this behavior requires a linear algebra implementation. [`mzsignal`](mzsignal) is flexible. It can use either `nalgebra`, a pure Rust library that is self-contained but optimized for small matrices, or `ndarray-linalg` which requires an external LAPACK library be available either at build time or run time, all of which are outside the basic Rust ecosystem. Enabling the `mzsignal` feature **requires** one of the following features:
 //!
 //! - `nalgebra` - No external dependencies.
-//! - `openblas` - Requires OpenBlas (see https://crates.io/crates/ndarray-linalg)
-//! - `intel-mkl` - Requires Intel's Math Kernel Library (see https://crates.io/crates/ndarray-linalg)
-//! - `netlib` - Requires the NETLIB (see https://crates.io/crates/ndarray-linalg)
+//! - `openblas` - Requires OpenBlas (see <https://crates.io/crates/ndarray-linalg>)
+//! - `intel-mkl` - Requires Intel's Math Kernel Library (see <https://crates.io/crates/ndarray-linalg>)
+//! - `netlib` - Requires the NETLIB (see <https://crates.io/crates/ndarray-linalg>)
 //!
 //! ### File Formats
 //!

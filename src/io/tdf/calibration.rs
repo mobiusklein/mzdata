@@ -1,5 +1,5 @@
-//! The majority of this code is adapted from https://github.com/jspaezp/timsrust-calibration,
-//! distributed under the Apache-2.0 license, and https://github.com/theGreatHerrLebert/rustims/blob/main/rustdf/src/data/calibration.rs,
+//! The majority of this code is adapted from <https://github.com/jspaezp/timsrust-calibration>,
+//! distributed under the Apache-2.0 license, and <https://github.com/theGreatHerrLebert/rustims/blob/main/rustdf/src/data/calibration.rs>,
 //! and covered under the MIT license attributed to the author there.
 //!
 //! It is replicated to be compatible with `timsrust` v0.4.1 instead of v0.5+ which introduces
@@ -470,7 +470,7 @@ impl ConvertableDomain for TimsCalibrationModel2 {
 
 /// Implementation details of approximated converter model types 1 and 2 for ion m/z
 ///
-/// The algorithms were taken from https://github.com/theGreatHerrLebert/rustims/blob/main/rustdf/src/data/calibration.rs,
+/// The algorithms were taken from <https://github.com/theGreatHerrLebert/rustims/blob/main/rustdf/src/data/calibration.rs>,
 /// and covered under the MIT license attributed to the author there.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MzCalibrationModel2 {
@@ -716,7 +716,7 @@ pub fn clamp_u32(value: f64) -> u32 {
 pub enum TimsCalibrationModel {
     /// The basic linear calibration in [`timsrust`]
     Basic(Scan2ImConverter),
-    /// The model type == 2 implementation, adapted from https://github.com/jspaezp/timsrust-calibration.
+    /// The model type == 2 implementation, adapted from <https://github.com/jspaezp/timsrust-calibration>.
     Model2(TimsCalibrationModel2),
 }
 

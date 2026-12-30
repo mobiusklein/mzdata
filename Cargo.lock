@@ -2478,6 +2478,7 @@ dependencies = [
  "mzdata-meta",
  "mzdata-param",
  "mzdata-spectrum",
+ "mzdata-thermo",
  "mzpeaks",
  "mzsignal",
  "ndarray",
@@ -2606,6 +2607,23 @@ dependencies = [
  "serde_json",
  "serde_with",
  "thiserror 2.0.20",
+]
+
+[[package]]
+name = "mzdata-thermo"
+version = "0.72.1"
+dependencies = [
+ "futures",
+ "log",
+ "mzdata-bindata",
+ "mzdata-io-traits",
+ "mzdata-meta",
+ "mzdata-param",
+ "mzdata-spectrum",
+ "mzpeaks",
+ "regex",
+ "thermorawfilereader",
+ "tokio",
 ]
 
 [[package]]

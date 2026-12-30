@@ -1,0 +1,36 @@
+[package]
+name = "mzdata-thermo"
+edition = "2024"
+version.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description.workspace = true
+license.workspace = true
+repository.workspace = true
+documentation.workspace = true
+
+[features]
+default = ["net8"]
+
+doc-only = []
+net8 = [ "dep:thermorawfilereader", "thermorawfilereader/net8_0", "thermorawfilereader/nethost-download"]
+async_partial = ["dep:tokio", "dep:futures", "mzdata-io-traits/async_partial"]
+async = ["async_partial", "tokio/fs", "mzdata-io-traits/async"]
+
+[dependencies]
+
+thermorawfilereader = { version = "=0.9.0", default-features = false, optional = true }
+
+mzpeaks = { workspace = true }
+mzdata-param = { workspace = true }
+mzdata-meta = { workspace = true }
+mzdata-bindata = { workspace = true }
+mzdata-spectrum = { workspace = true }
+mzdata-io-traits = { workspace = true, features = ["checksum"]}
+log = { workspace = true }
+regex = { workspace = true }
+tokio = { workspace = true, optional = true, features = ["macros"]}
+futures = { workspace = true, optional = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

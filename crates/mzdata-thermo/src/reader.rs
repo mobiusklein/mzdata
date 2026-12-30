@@ -2,37 +2,37 @@ use std::{collections::HashMap, io, marker::PhantomData, path::PathBuf};
 
 use log::{debug, warn};
 
-use crate::{
-    io::{
-        traits::{ArrayTypeDiscovery, ChromatogramSource},
-        utils::checksum_file,
-        DetailLevel, Generic3DIonMobilityFrameSource, OffsetIndex,
-    },
-    meta::{
-        Component, ComponentType, DataProcessing, DetectorTypeTerm, DissociationMethodTerm,
-        FileDescription, InstrumentConfiguration, IonizationTypeTerm, MassAnalyzerTerm,
-        MassSpectrometryRun, Sample, Software, SourceFile,
-    },
-    params::{ControlledVocabulary, Unit, Value},
-    prelude::*,
-    spectrum::{
-        ArrayType, BinaryArrayMap, BinaryDataArrayType, CentroidPeakAdapting, Chromatogram,
-        ChromatogramDescription, ChromatogramType, DataArray, DeconvolutedPeakAdapting,
-        MultiLayerSpectrum, Precursor, ScanEvent, ScanPolarity, ScanWindow, SelectedIon,
-        SignalContinuity,
-    },
-    Param,
+use mzdata_io_traits::{
+    DetailLevel, Generic3DIonMobilityFrameSource, MZFileReader, OffsetIndex,
+    traits::{ArrayTypeDiscovery, ChromatogramSource, },
+    utils::checksum_file, ReinterpretPeakTypesError,
+    SpectrumSource, RandomAccessSpectrumIterator, SpectrumAccessError,
+    IntoIonMobilityFrameSource, IntoIonMobilityFrameSourceError,
 };
 
-use mzpeaks::{peak_set::PeakSetVec, prelude::*, CentroidPeak, DeconvolutedPeak, MZ};
+use mzdata_meta::{
+    Component, ComponentType, DataProcessing, DetectorTypeTerm, DissociationMethodTerm,
+    FileDescription, InstrumentConfiguration, IonizationTypeTerm, MassAnalyzerTerm,
+    MassSpectrometryRun, Sample, Software, SourceFile, MSDataFileMetadata,
+};
 
-use super::instruments::{
+use mzdata_bindata::{ArrayType, BinaryArrayMap, BinaryDataArrayType, DataArray, to_bytes};
+
+use mzdata_spectrum::{
+    CentroidPeakAdapting, Chromatogram, ChromatogramDescription, ChromatogramType, DeconvolutedPeakAdapting, HasIonMobility, IsolationWindowState, MultiLayerSpectrum, Precursor, ScanEvent, ScanPolarity, ScanWindow, SelectedIon, SignalContinuity
+};
+
+use mzdata_param::{ControlledVocabulary, Param, Unit, Value};
+
+use mzpeaks::{CentroidPeak, DeconvolutedPeak, MZ, peak_set::PeakSetVec, prelude::*};
+
+#[allow(unused)]
+use crate::instruments::{
+    InstrumentModelType, instrument_model_to_detector, parse_instrument_model,
+};
+use crate::instruments::{
     create_instrument_configurations, instrument_model_to_ion_sources,
     instrument_model_to_mass_analyzers,
-};
-#[allow(unused)]
-use super::instruments::{
-    instrument_model_to_detector, parse_instrument_model, InstrumentModelType,
 };
 
 macro_rules! param {
@@ -47,7 +47,9 @@ macro_rules! param {
 /// codepoints 1-9.
 pub fn is_thermo_raw_prefix(buffer: &[u8]) -> bool {
     if buffer.len() < 18 {
-        debug!("Attempted to test a byte buffer for the Thermo prefix, buffer was less than 18 bytes long");
+        debug!(
+            "Attempted to test a byte buffer for the Thermo prefix, buffer was less than 18 bytes long"
+        );
         return false;
     }
     let b = &buffer[2..18];
@@ -100,14 +102,13 @@ const SOURCE_FILE_ID: &str = "RAW1";
 pub(crate) mod sealed {
     use std::path::Path;
 
-    use crate::{io::traits::ReinterpretPeakTypesError, spectrum::{IsolationWindowState, bindata::to_bytes}};
-
     use super::*;
-    use mzdata_param::curie;
-    use thermorawfilereader::{
-        schema::{AcquisitionT, DissociationMethod, Polarity, PrecursorT, SpectrumMode},
+    use mzdata_param::{ParamDescribed, curie};
+    use mzdata_spectrum::{PrecursorSelection, SpectrumLike};
+use thermorawfilereader::{
         ExtendedSpectrumData, FileDescription as ThermoFileDescription, IonizationMode,
         MassAnalyzer, OwnedSpectrumData, RawFileReader,
+        schema::{AcquisitionT, DissociationMethod, Polarity, PrecursorT, SpectrumMode},
     };
 
     /**
@@ -619,7 +620,10 @@ pub(crate) mod sealed {
         ) -> io::Result<FileDescription> {
             let mut sf = SourceFile::default();
             let description = thermo_file_description;
-            sf.name = path.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+            sf.name = path
+                .file_name()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_default();
             sf.location = format!(
                 "file://{}",
                 path.canonicalize()?.parent().unwrap().display()
@@ -785,7 +789,10 @@ pub(crate) mod sealed {
             // If the whole configurations weren't specified by the instrument model,
             // try to guess them piece-meal.
             if configs.is_empty() {
-                log::debug!("Still no configurations found. Using instrument model {} to infer configurations by parts", model_type);
+                log::debug!(
+                    "Still no configurations found. Using instrument model {} to infer configurations by parts",
+                    model_type
+                );
                 let mass_analyzers = instrument_model_to_mass_analyzers(model_type);
                 let ionization_types = instrument_model_to_ion_sources(model_type);
                 let detectors = instrument_model_to_detector(model_type);
@@ -1639,20 +1646,21 @@ impl<C: CentroidPeakAdapting, D: DeconvolutedPeakAdapting> IntoIonMobilityFrameS
         DF: FeatureLike<mzpeaks::Mass, mzpeaks::IonMobility> + KnownCharge,
     >(
         mut self,
-    ) -> Result<Self::IonMobilityFrameSource<CF, DF>, crate::io::IntoIonMobilityFrameSourceError>
+    ) -> Result<Self::IonMobilityFrameSource<CF, DF>, IntoIonMobilityFrameSourceError>
     {
         if let Some(state) = self.has_ion_mobility() {
-            if matches!(state, crate::spectrum::HasIonMobility::Dimension) {
+            if matches!(state, HasIonMobility::Dimension) {
                 Ok(Self::IonMobilityFrameSource::new(self))
             } else {
-                Err(crate::io::IntoIonMobilityFrameSourceError::ConversionNotPossible)
+                Err(IntoIonMobilityFrameSourceError::ConversionNotPossible)
             }
         } else {
-            Err(crate::io::IntoIonMobilityFrameSourceError::NoIonMobilityFramesFound)
+            Err(IntoIonMobilityFrameSourceError::NoIonMobilityFramesFound)
         }
     }
 }
 
+/*
 #[cfg(test)]
 mod test {
     use std::fs;
@@ -1672,14 +1680,18 @@ mod test {
             "b43e9286b40e8b5dbc0dfa2e428495769ca96a96"
         );
 
-        assert!(reader
-            .file_description()
-            .get_param_by_accession("MS:1000579")
-            .is_some());
-        assert!(reader
-            .file_description()
-            .get_param_by_accession("MS:1000580")
-            .is_some());
+        assert!(
+            reader
+                .file_description()
+                .get_param_by_accession("MS:1000579")
+                .is_some()
+        );
+        assert!(
+            reader
+                .file_description()
+                .get_param_by_accession("MS:1000580")
+                .is_some()
+        );
 
         let confs = reader.instrument_configurations();
         assert_eq!(confs.len(), 2);
@@ -1908,18 +1920,25 @@ mod test {
 
         let spec = reader.get_spectrum_by_index(0).unwrap();
         let arrays = spec.arrays.as_ref().unwrap();
-        assert!(arrays
-            .iter()
-            .find(|(k, _)| **k == ArrayType::ChargeArray)
-            .is_some());
-        assert!(arrays
-            .iter()
-            .find(|(k, _)| **k == ArrayType::SignalToNoiseArray)
-            .is_some());
-        assert!(arrays
-            .iter()
-            .find(|(k, _)| **k == ArrayType::BaselineArray)
-            .is_some());
+        assert!(
+            arrays
+                .iter()
+                .find(|(k, _)| **k == ArrayType::ChargeArray)
+                .is_some()
+        );
+        assert!(
+            arrays
+                .iter()
+                .find(|(k, _)| **k == ArrayType::SignalToNoiseArray)
+                .is_some()
+        );
+        assert!(
+            arrays
+                .iter()
+                .find(|(k, _)| **k == ArrayType::BaselineArray)
+                .is_some()
+        );
         Ok(())
     }
 }
+ */

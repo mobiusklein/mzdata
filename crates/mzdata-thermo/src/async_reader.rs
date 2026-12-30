@@ -2,21 +2,22 @@ use std::io;
 use std::path::PathBuf;
 
 use futures::stream;
-use mzpeaks::{CentroidPeak, DeconvolutedPeak};
-use tokio;
+use mzpeaks::{CentroidLike, CentroidPeak, DeconvolutedCentroidLike, DeconvolutedPeak};
+use tokio::{self, task::spawn_blocking};
 
 use super::ThermoRawReaderType as SyncThermoRawReaderType;
-use crate::{
-    io::{
-        traits::{AsyncRandomAccessSpectrumIterator, SpectrumStream},
-        DetailLevel,
-    },
-    prelude::*,
-    spectrum::MultiLayerSpectrum,
+
+use mzdata_io_traits::{
+    AsyncRandomAccessSpectrumIterator, AsyncSpectrumSource, DetailLevel, RandomAccessSpectrumIterator, SpectrumAccessError, SpectrumSource, SpectrumStream
 };
 
+use mzdata_meta::{MSDataFileMetadata, delegate_impl_metadata_trait};
+
+use mzdata_spectrum::{MultiLayerSpectrum};
+
+
 #[cfg(feature = "async")]
-use crate::io::traits::AsyncMZFileReader;
+use mzdata_io_traits::AsyncMZFileReader;
 
 pub struct ThermoRawReaderType<
     C: CentroidLike + From<CentroidPeak> + Send = CentroidPeak,
@@ -56,7 +57,7 @@ impl<C: CentroidLike + From<CentroidPeak> + Send + 'static, D: DeconvolutedCentr
 impl<C: CentroidLike + From<CentroidPeak> + Send, D: DeconvolutedCentroidLike + Send> MSDataFileMetadata
     for ThermoRawReaderType<C, D>
 {
-    crate::delegate_impl_metadata_trait!(expr, this => { this.inner.as_ref().unwrap() }, &mut => { this.inner.as_mut().unwrap() });
+    delegate_impl_metadata_trait!(expr, this => { this.inner.as_ref().unwrap() }, &mut => { this.inner.as_mut().unwrap() });
 }
 
 impl<C: CentroidLike + From<CentroidPeak> + Send + 'static, D: DeconvolutedCentroidLike + Send + 'static>
@@ -89,11 +90,11 @@ impl<C: CentroidLike + From<CentroidPeak> + Send + 'static, D: DeconvolutedCentr
         self.get_spectrum_by_index(index)
     }
 
-    fn get_index(&self) -> &crate::io::OffsetIndex {
+    fn get_index(&self) -> &mzdata_io_traits::OffsetIndex {
         self.get_index()
     }
 
-    fn set_index(&mut self, index: crate::io::OffsetIndex) {
+    fn set_index(&mut self, index: mzdata_io_traits::OffsetIndex) {
         self.inner.as_mut().unwrap().set_index(index);
     }
 
@@ -122,7 +123,7 @@ impl<C: CentroidLike + From<CentroidPeak> + Send + 'static, D: DeconvolutedCentr
         detail_level: DetailLevel,
         centroiding: bool,
     ) -> io::Result<Self> {
-        tokio::task::spawn_blocking(move || {
+        spawn_blocking(move || {
             let inner = SyncThermoRawReaderType::new_with_detail_level_and_centroiding(
                 path,
                 detail_level,
@@ -169,7 +170,7 @@ impl<C: CentroidLike + From<CentroidPeak> + Send + 'static, D: DeconvolutedCentr
     }
 
 
-    pub fn get_index(&self) -> &crate::io::OffsetIndex {
+    pub fn get_index(&self) -> &mzdata_io_traits::OffsetIndex {
         self.inner.as_ref().unwrap().get_index()
     }
 
@@ -182,7 +183,7 @@ impl<C: CentroidLike + From<CentroidPeak> + Send + 'static, D: DeconvolutedCentr
 
     pub async fn read_next(&mut self) -> Option<MultiLayerSpectrum<C, D>> {
         let mut inner = self.inner.take().unwrap();
-        let (inner, spec) = tokio::task::spawn_blocking(move || {
+        let (inner, spec) = spawn_blocking(move || {
             let spec = inner.read_next_spectrum();
             (inner, spec)
         })
@@ -195,7 +196,7 @@ impl<C: CentroidLike + From<CentroidPeak> + Send + 'static, D: DeconvolutedCentr
     pub async fn get_spectrum_by_id(&mut self, id: &str) -> Option<MultiLayerSpectrum<C, D>> {
         let mut inner = self.inner.take().unwrap();
         let id = id.to_string();
-        let (inner, spec) = tokio::task::spawn_blocking(move || {
+        let (inner, spec) = spawn_blocking(move || {
             let spec = inner.get_spectrum_by_id(&id);
             (inner, spec)
         })
@@ -210,7 +211,7 @@ impl<C: CentroidLike + From<CentroidPeak> + Send + 'static, D: DeconvolutedCentr
         index: usize,
     ) -> Option<MultiLayerSpectrum<C, D>> {
         let mut inner = self.inner.take().unwrap();
-        let (inner, spec) = tokio::task::spawn_blocking(move || {
+        let (inner, spec) = spawn_blocking(move || {
             let spec = inner.get_spectrum_by_index(index);
             (inner, spec)
         })
@@ -222,7 +223,7 @@ impl<C: CentroidLike + From<CentroidPeak> + Send + 'static, D: DeconvolutedCentr
 
     pub async fn get_spectrum_by_time(&mut self, time: f64) -> Option<MultiLayerSpectrum<C, D>> {
         let mut inner = self.inner.take().unwrap();
-        let (inner, spec) = tokio::task::spawn_blocking(move || {
+        let (inner, spec) = spawn_blocking(move || {
             let spec = inner.get_spectrum_by_time(time);
             (inner, spec)
         })
@@ -244,7 +245,7 @@ impl<
     async fn start_from_id(&mut self, id: &str) -> Result<&mut Self, SpectrumAccessError> {
         let mut inner = self.inner.take().unwrap();
         let id = id.to_string();
-        let (inner, spec) = tokio::task::spawn_blocking(move || {
+        let (inner, spec) = spawn_blocking(move || {
             let spec = inner.start_from_id(&id);
             let res = spec.err();
             (inner, res)
@@ -260,7 +261,7 @@ impl<
 
     async fn start_from_index(&mut self, index: usize) -> Result<&mut Self, SpectrumAccessError> {
         let mut inner = self.inner.take().unwrap();
-        let (inner, spec) = tokio::task::spawn_blocking(move || {
+        let (inner, spec) = spawn_blocking(move || {
             let spec = inner.start_from_index(index);
             let res = spec.err();
             (inner, res)
@@ -276,7 +277,7 @@ impl<
 
     async fn start_from_time(&mut self, time: f64) -> Result<&mut Self, SpectrumAccessError> {
         let mut inner = self.inner.take().unwrap();
-        let (inner, spec) = tokio::task::spawn_blocking(move || {
+        let (inner, spec) = spawn_blocking(move || {
             let spec = inner.start_from_time(time);
             let res = spec.err();
             (inner, res)
@@ -293,12 +294,13 @@ impl<
 
 #[cfg(test)]
 mod test {
+    use mzdata_spectrum::SpectrumLike;
     use super::*;
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn test_read() -> io::Result<()> {
         let mut reader: ThermoRawReaderType<CentroidPeak, DeconvolutedPeak> =
-            ThermoRawReaderType::new("./test/data/small.RAW").await?;
+            ThermoRawReaderType::new("../../test/data/small.RAW").await?;
 
         let n = reader.len();
         let mut ms1_counter = 0;

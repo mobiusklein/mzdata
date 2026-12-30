@@ -98,10 +98,13 @@ mzmlb = ["mzml", "dep:hdf5", "dep:ndarray", "dep:hdf5-sys"]
 # but not flate2/zlib
 hdf5_static = ["mzmlb", "hdf5-sys/static", "hdf5-sys/zlib", "dep:libz-sys"]
 
+thermo-base = [
+    "dep:mzdata-thermo",
+]
+
 thermo = [
-    "dep:thermorawfilereader",
-    "thermorawfilereader/net8_0",
-    "thermorawfilereader/nethost-download",
+    "thermo-base",
+    "mzdata-thermo/net8",
     "checksum",
 ]
 
@@ -114,7 +117,9 @@ bruker_tdf = [
     "checksum",
 ]
 
-doc-only = []
+doc-only = [
+    "mzdata-thermo?/doc-only"
+]
 
 serde = [
     "dep:serde",
@@ -136,6 +141,7 @@ async_partial = [
     "quick-xml/async-tokio",
     "dep:futures",
     "mzdata-io-traits/async_partial",
+    "mzdata-thermo/async_partial",
 ]
 
 proxi = ["dep:reqwest", "serde"]
@@ -169,11 +175,14 @@ rayon = { workspace = true, optional = true }
 
 # Internal signal processing
 mzsignal = { workspace = true, optional = true }
+
 mzdata-param = { workspace = true }
 mzdata-meta = { workspace = true }
 mzdata-bindata = { workspace = true }
 mzdata-spectrum = { workspace = true }
 mzdata-io-traits = { workspace = true }
+
+mzdata-thermo = { workspace = true, optional = true }
 
 # Checksums and hashing
 sha1 = { workspace = true, optional = true }
@@ -186,7 +195,8 @@ bytemuck = { workspace = true, features = ["extern_crate_alloc", "min_const_gene
 base64-simd = { workspace = true }
 
 # Async reader features
-tokio = { version = "1.42", optional = true, features = ["macros"] }
+tokio = { workspace = true, optional = true }
+futures = { workspace = true, optional = true }
 
 # mzMLb-related features
 hdf5 = { version = "0.8.1", optional = true, features = ["blosc", "lzf"] }
@@ -199,7 +209,7 @@ filename = { version = "0.1.1", optional = true }
 
 # PROXI-related behaviors
 reqwest = { version = "0.13", features = ["json", "blocking"], optional = true }
-futures = { version = "0.3", optional = true }
+
 
 # Thermo RAW-related features
 thermorawfilereader = { version = "=0.9.0", default-features = false, optional = true }
@@ -250,7 +260,7 @@ features = [
     "async",
     "proxi",
     "proxi-async",
-    # "thermo",
+    "thermo-base",
     "doc-only",
     "bruker_tdf",
     "cv",
@@ -268,7 +278,7 @@ members = [
     "crates/mzdata-bindata",
     "crates/mzdata-spectrum",
     "crates/mzdata-io-traits",
-    "crates/mzdata-spectra",
+    "crates/mzdata-spectra", "crates/mzdata-thermo",
 ]
 
 exclude = ["crates/pymzdata", "tmp"]
@@ -304,6 +314,8 @@ mzdata-meta = { version = "0.72.1", path = "./crates/mzdata-meta" }
 mzdata-bindata = { version = "0.72.1", path = "./crates/mzdata-bindata" }
 mzdata-spectrum = { version = "0.72.1", path = "./crates/mzdata-spectrum" }
 mzdata-io-traits = { version = "0.72.1", path = "./crates/mzdata-io-traits" }
+
+mzdata-thermo = { version = "0.72.1", path = "./crates/mzdata-thermo", default-features = false }
 
 # Checksums and hashing
 sha1 = { version = "0.11" }
@@ -342,3 +354,7 @@ bytemuck = { version = "1.18.0", features = ["extern_crate_alloc", "min_const_ge
 base64-simd = "0.8.0"
 
 jiff = { version = "1.1.0" }
+
+# Async reader features
+tokio = { version = "1.42", features = ["macros"] }
+futures = { version = "0.3" }
