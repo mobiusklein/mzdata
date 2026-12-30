@@ -1,15 +1,17 @@
 use std::marker::PhantomData;
 
-use mzpeaks::{IonMobility, Mass, MZ};
+use mzpeaks::{
+    feature::FeatureLike, CentroidLike, DeconvolutedCentroidLike, IonMobility, KnownCharge, Mass,
+    MZ,
+};
 
-use crate::{
-    params::{Value, ValueRef},
-    prelude::*,
-    spectrum::{
-        IonMobilityFrameDescription, IonMobilityFrameGroup, MultiLayerIonMobilityFrame,
-        MultiLayerSpectrum, SpectrumDescription, SpectrumGroup,
+use mzdata_param::{Value, ValueRef};
+use mzdata_spectrum::{
+    group::{
+        IonMobilityFrameGroup, IonMobilityFrameGrouping, SpectrumGroup, SpectrumGrouping,
     },
-    RawSpectrum,
+    IonMobilityFrameDescription, MultiLayerIonMobilityFrame, MultiLayerSpectrum, RawSpectrum,
+    SpectrumDescription,
 };
 
 pub trait HasScanConfiguration {

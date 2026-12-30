@@ -1,0 +1,68 @@
+[package]
+name = "mzdata-io-traits"
+edition = "2024"
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+documentation.workspace = true
+categories.workspace = true
+keywords.workspace = true
+description.workspace = true
+
+[features]
+
+serde = [
+    "dep:serde",
+    "dep:serde_json",
+    "indexmap/serde",
+    "mzpeaks/serde",
+    "mzdata-param/serde",
+    "mzdata-meta/serde",
+    "mzdata-bindata/serde",
+    "mzdata-spectrum/serde",
+]
+
+checksum = ["dep:sha1", "dep:hex"]
+
+parallelism = ["dep:rayon", "mzdata-spectrum/parallelism"]
+
+async_partial = ["dep:futures", "dep:pin-project-lite"]
+# Adds `AsyncMZFileReader`, which needs file system support from `tokio`
+async = ["async_partial", "dep:tokio", "tokio/fs"]
+
+# See the root crate's manifest for a comparison of these backends
+zlib = ["flate2/zlib", "mzdata-spectrum/zlib"]
+zlib-ng-compat = ["flate2/zlib-ng-compat", "mzdata-spectrum/zlib-ng-compat"]
+zlib-ng = ["flate2/zlib-ng", "mzdata-spectrum/zlib-ng"]
+zlib-rs = ["flate2/zlib-rs", "mzdata-spectrum/zlib-rs"]
+miniz_oxide = ["flate2/rust_backend", "mzdata-spectrum/miniz_oxide"]
+
+
+[dependencies]
+
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+
+log = { workspace = true }
+thiserror = { workspace = true }
+indexmap = { workspace = true }
+flate2 = { workspace = true }
+
+mzpeaks = { workspace = true }
+mzdata-param = { workspace = true }
+mzdata-meta = { workspace = true }
+mzdata-bindata = { workspace = true }
+mzdata-spectrum = { workspace = true }
+
+sha1 = { workspace = true, optional = true }
+hex = { workspace = true, optional = true }
+
+rayon = { workspace = true, optional = true }
+
+futures = { version = "0.3", optional = true }
+pin-project-lite = { version = "0.2.17", optional = true }
+tokio = { version = "1.42", optional = true }
+
+[dev-dependencies]
+tempfile = "3.10"
+tokio = { version = "1.42", features = ["macros", "rt-multi-thread"] }

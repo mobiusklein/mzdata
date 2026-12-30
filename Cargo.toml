@@ -54,7 +54,7 @@ debug = true
 # default = ["nalgebra", "parallelism", "mzsignal", "zlib-ng-compat"]
 default = ["zlib-ng-compat", "mgf", "mzml"]
 
-checksum = ["dep:sha1", "dep:hex"]
+checksum = ["dep:sha1", "dep:hex", "mzdata-io-traits/checksum"]
 
 static_data = ["cv"]
 cv = ["mzdata-param/cv", "mzdata-param/static_data", "mzdata-meta/cv", "dep:mzcv"]
@@ -74,7 +74,7 @@ openblas = ["mzsignal", "mzsignal/openblas", "mzdata-spectrum/openblas"]
 netlib = ["mzsignal", "mzsignal/netlib", "mzdata-spectrum/netlib"]
 intel-mkl = ["mzsignal", "mzsignal/intel-mkl", "mzdata-spectrum/intel-mkl"]
 
-parallelism = ["dep:rayon", "mzsignal?/parallelism", "mzdata-spectrum/parallelism"]
+parallelism = ["dep:rayon", "mzsignal?/parallelism", "mzdata-spectrum/parallelism", "mzdata-io-traits/parallelism"]
 
 # The zlib feature makes the code faster unoptimized, but with LTO the default
 # algorithm is faster on tests. Odds are on real data, this will vary with the
@@ -83,11 +83,11 @@ parallelism = ["dep:rayon", "mzsignal?/parallelism", "mzdata-spectrum/parallelis
 #
 # After substantial testing, zlib-ng-compat is the winner for speed and size on
 # a variety of real-world data.
-zlib = ["flate2/zlib", "mzdata-bindata/zlib", "mzdata-spectrum/zlib"]
-zlib-ng-compat = ["flate2/zlib-ng-compat", "mzdata-bindata/zlib-ng-compat", "mzdata-spectrum/zlib-ng-compat"]
-zlib-ng = ["flate2/zlib-ng", "mzdata-bindata/zlib-ng", "mzdata-spectrum/zlib-ng"]
-zlib-rs = ["flate2/zlib-rs", "mzdata-bindata/zlib-rs", "mzdata-spectrum/zlib-rs"]
-miniz_oxide = ["flate2/rust_backend", "mzdata-bindata/miniz_oxide", "mzdata-spectrum/miniz_oxide"]
+zlib = ["flate2/zlib", "mzdata-bindata/zlib", "mzdata-spectrum/zlib", "mzdata-io-traits/zlib"]
+zlib-ng-compat = ["flate2/zlib-ng-compat", "mzdata-bindata/zlib-ng-compat", "mzdata-spectrum/zlib-ng-compat", "mzdata-io-traits/zlib-ng-compat"]
+zlib-ng = ["flate2/zlib-ng", "mzdata-bindata/zlib-ng", "mzdata-spectrum/zlib-ng", "mzdata-io-traits/zlib-ng"]
+zlib-rs = ["flate2/zlib-rs", "mzdata-bindata/zlib-rs", "mzdata-spectrum/zlib-rs", "mzdata-io-traits/zlib-rs"]
+miniz_oxide = ["flate2/rust_backend", "mzdata-bindata/miniz_oxide", "mzdata-spectrum/miniz_oxide", "mzdata-io-traits/miniz_oxide"]
 zstd = ["dep:zstd", "mzdata-bindata/zstd", "mzdata-spectrum/zstd"]
 
 # Enables reading mzMLb
@@ -127,14 +127,15 @@ serde = [
     "mzdata-meta/serde",
     "mzdata-bindata/serde",
     "mzdata-spectrum/serde",
+    "mzdata-io-traits/serde",
 ]
 
-async = ["async_partial", "tokio/fs"]
+async = ["async_partial", "tokio/fs", "mzdata-io-traits/async"]
 async_partial = [
     "dep:tokio",
     "quick-xml/async-tokio",
     "dep:futures",
-    "dep:pin-project-lite"
+    "mzdata-io-traits/async_partial",
 ]
 
 proxi = ["dep:reqwest", "serde"]
@@ -157,8 +158,6 @@ log = { workspace = true}
 quick-xml = { version = "0.41", optional = true }
 uuid = { version = "1.0", features = ["v4", "serde"], optional = true }
 
-indexmap = { version = "2.0.0", features = ["serde"] }
-
 jiff = {workspace = true}
 bitflags = { workspace = true }
 identity-hash.workspace = true
@@ -174,6 +173,7 @@ mzdata-param = { workspace = true }
 mzdata-meta = { workspace = true }
 mzdata-bindata = { workspace = true }
 mzdata-spectrum = { workspace = true }
+mzdata-io-traits = { workspace = true }
 
 # Checksums and hashing
 sha1 = { workspace = true, optional = true }
@@ -187,7 +187,6 @@ base64-simd = { workspace = true }
 
 # Async reader features
 tokio = { version = "1.42", optional = true, features = ["macros"] }
-pin-project-lite = { version = "0.2.17", optional = true }
 
 # mzMLb-related features
 hdf5 = { version = "0.8.1", optional = true, features = ["blosc", "lzf"] }
@@ -268,6 +267,7 @@ members = [
     "crates/mzdata-meta",
     "crates/mzdata-bindata",
     "crates/mzdata-spectrum",
+    "crates/mzdata-io-traits",
     "crates/mzdata-spectra",
 ]
 
@@ -303,6 +303,7 @@ mzdata-param = { version = "0.72.1", path = "./crates/mzdata-param" }
 mzdata-meta = { version = "0.72.1", path = "./crates/mzdata-meta" }
 mzdata-bindata = { version = "0.72.1", path = "./crates/mzdata-bindata" }
 mzdata-spectrum = { version = "0.72.1", path = "./crates/mzdata-spectrum" }
+mzdata-io-traits = { version = "0.72.1", path = "./crates/mzdata-io-traits" }
 
 # Checksums and hashing
 sha1 = { version = "0.11" }
@@ -313,6 +314,7 @@ thiserror = "2.0.2"
 log = "0.4.20"
 identity-hash = "0.1.0"
 num-traits = "0.2"
+indexmap = "2.0.0"
 phf = { version = "0.14.0", features = ["macros"] }
 
 # serialization

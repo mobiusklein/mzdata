@@ -633,10 +633,10 @@ dependencies = [
  "futures",
  "hex",
  "identity-hash",
- "indexmap 2.14.0",
  "jiff",
  "log",
  "mzdata-bindata",
+ "mzdata-io-traits",
  "mzdata-meta",
  "mzdata-param",
  "mzdata-spectrum",
@@ -644,7 +644,6 @@ dependencies = [
  "mzsignal",
  "num-traits",
  "phf",
- "pin-project-lite",
  "quick-xml",
  "regex",
  "serde",
@@ -672,6 +671,27 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_with",
+ "thiserror",
+]
+
+[[package]]
+name = "mzdata-io-traits"
+version = "0.72.1"
+dependencies = [
+ "flate2",
+ "futures",
+ "hex",
+ "indexmap 2.14.0",
+ "log",
+ "mzdata-bindata",
+ "mzdata-meta",
+ "mzdata-param",
+ "mzdata-spectrum",
+ "mzpeaks",
+ "pin-project-lite",
+ "serde",
+ "serde_json",
+ "sha1",
  "thiserror",
 ]
 

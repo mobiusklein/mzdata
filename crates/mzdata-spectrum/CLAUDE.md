@@ -15,8 +15,8 @@ Public path in the root crate: `mzdata::spectrum`. Has no I/O.
 
 ## This crate or the root crate?
 
-Data structures and conversions go here. Anything that needs `SpectrumSource` or another I/O trait goes in the root crate's `src/spectrum/`:
-grouping iterators, averaging, MSE iteration, `PrecursorRetrieval` and `Collator`. New public items here must also be re-exported by the
+Data structures and conversions go here. Grouping and MSE iterators go in `mzdata-io-traits`. Anything else that needs `SpectrumSource`
+or another I/O trait goes in the root crate's `src/spectrum/`: averaging, `PrecursorRetrieval` and `Collator`. New public items here must also be re-exported by the
 matching module in `src/spectrum/` and by `src/spectrum.rs`, which list names explicitly.
 
 Tests that need to read a file also live in the root crate's `src/spectrum/`, because this crate cannot depend on the readers.

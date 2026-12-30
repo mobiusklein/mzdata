@@ -67,15 +67,12 @@ impl GenerationTracker {
 
     pub fn older_than(&mut self, generation: usize) -> Vec<String> {
         let mut result = Vec::new();
-        for gen in self.generations.iter() {
-            if *gen < generation {
-                if let Some(members) = self.generation_to_id.remove(gen) {
-                    result.extend(members);
-                }
-            } else {
-                break;
+        while let Some(gen_) = self.generations.pop_front_if(|i| *i < generation) {
+            if let Some(members) = self.generation_to_id.remove(&gen_) {
+                result.extend(members);
             }
         }
+
         for r in result.iter() {
             self.id_to_generation.remove(r);
         }

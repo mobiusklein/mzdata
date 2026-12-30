@@ -16,7 +16,7 @@ quick-docs:
     cargo doc --no-deps -p mzdata
 
 docs:
-    cargo doc --no-deps --features nalgebra,parallelism,mzsignal,zlib-ng-compat,thermo,async,proxi,bruker_tdf,imzml,cv -p mzdata -p mzsignal -p mzpeaks -p mzdata-param
+    cargo doc --no-deps --features nalgebra,parallelism,mzsignal,zlib-ng-compat,thermo,async,proxi,bruker_tdf,imzml,cv -p mzdata -p mzsignal -p mzpeaks -p mzdata-param -p mzdata-io-traits
 
 install-mzdata:
     cargo install --path . --features nalgebra,parallelism,mzsignal,mzmlb,zlib-ng-compat,hdf5_static
@@ -91,7 +91,7 @@ release tag: (patch-version) (changelog tag)
     git commit -m "chore: update changelog"
     git tag {{tag}}
 
-    cargo publish --allow-dirty -p mzdata-param -p mzdata-bindata -p mzdata-meta -p mzdata-spectrum  -p mzdata
+    cargo publish --allow-dirty -p mzdata-param -p mzdata-bindata -p mzdata-meta -p mzdata-spectrum -p mzdata-io-traits -p mzdata
     cd crates/mzdata-spectra && cargo publish --allow-dirty
 
 

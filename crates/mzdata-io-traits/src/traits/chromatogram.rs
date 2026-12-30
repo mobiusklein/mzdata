@@ -1,6 +1,6 @@
 use std::iter::{FusedIterator, ExactSizeIterator};
 
-use crate::spectrum::Chromatogram;
+use mzdata_spectrum::Chromatogram;
 
 
 /// A trait that for retrieving [`Chromatogram`]s from a source.

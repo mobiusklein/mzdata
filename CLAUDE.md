@@ -45,19 +45,22 @@ Dependencies point downward only. Each layer may use the ones below it:
 
 ```
 pymzdata, mzdata-wasm, mzdata-spectra   (consumers of mzdata)
-mzdata                                  (root: I/O, iterators, grouping)
+mzdata                                  (root: file formats, dispatch, averaging)
+mzdata-io-traits                        (I/O traits, grouping iterators)
 mzdata-spectrum                         (spectra, frames, chromatograms)
 mzdata-meta                             (run metadata)
 mzdata-bindata                          (binary arrays)
 mzdata-param                            (CV terms, values, units)
 ```
 
-- **`mzdata`** (root, `src/`) - the main library; all code related to `io` and `Iterator`-like types usually lives here.
+- **`mzdata`** (root, `src/`) - the main library; the file format readers and writers, format dispatch, and signal averaging live here.
 - **`crates/mzdata-param`** - the controlled vocabulary infrastructure, units, and algebraic parameter values.
 - **`crates/mzdata-bindata`** - the binary data array mapping and coercion: `DataArray`, `BinaryArrayMap`, `BinaryArrayMap3D`, `ArrayType`,
   and the `BuildArrayMapFrom` / `BuildFromArrayMap` traits for converting to and from peak collections.
 - **`crates/mzdata-meta`** - the data structures for describing mass spectrometry runs.
 - **`crates/mzdata-spectrum`** - the data structures for describing individual mass spectra, chromatograms and ion mobility frames.
+- **`crates/mzdata-io-traits`** - the reader and writer traits, format-independent sources, `OffsetIndex`, `DetailLevel`, stream helpers,
+  and the grouping and MSE iterators. Has no file formats, and does not depend on `mzsignal`.
 - **`crates/mzdata-spectra`** - re-exports `mzdata` with default features off, so no mzML or MGF support. The `mzdata::io` traits and helper types are still present.
 - **`crates/cvbuild`** - internal binary that compiles the PSI-MS OBO file into `crates/mzdata-param/src/ms.dat`.
 - **`crates/pymzdata`** - PyO3 Python bindings.
@@ -72,7 +75,7 @@ The root crate and `mzdata-spectra` use edition 2021; the other crates use editi
 
 These directories have their own `CLAUDE.md` with file maps, invariants, pitfalls and how-to steps. Read the relevant one before working in that area:
 
-`src/io/`, `crates/mzdata-param/`, `crates/mzdata-bindata/`, `crates/mzdata-meta/`, `crates/mzdata-spectrum/`, `crates/pymzdata/`, `crates/mzdata-wasm/`
+`src/io/`, `crates/mzdata-param/`, `crates/mzdata-bindata/`, `crates/mzdata-meta/`, `crates/mzdata-spectrum/`, `crates/mzdata-io-traits/`, `crates/pymzdata/`, `crates/mzdata-wasm/`
 
 Keep this file to what applies across the repository, and put details in the nested files.
 
@@ -86,9 +89,10 @@ Edit the definition in the component crate:
 | `mzdata::params` | `mzdata-param` |
 | `mzdata::meta` | `mzdata-meta` |
 | `mzdata::spectrum::bindata` | `mzdata-bindata` |
-| `mzdata::spectrum` | `mzdata-spectrum`, plus root-only additions in `src/spectrum/` |
+| `mzdata::spectrum` | `mzdata-spectrum`, the grouping iterators from `mzdata-io-traits`, plus root-only additions in `src/spectrum/` |
+| `mzdata::io` traits and stream helpers, `mzdata::prelude` I/O traits | `mzdata-io-traits`, plus `PeakPicking` in `src/io/traits/peak_picking.rs` |
 
-Root-only code in `src/spectrum/` includes the grouping, averaging and MSE iterators (`group.rs`, `group/`), `PrecursorRetrieval`
+Root-only code in `src/spectrum/` includes the averaging iterators (`group.rs`), `PrecursorRetrieval`
 (`scan_properties.rs`), and `Collator` (`utils.rs`).
 
 ### `src/io/` - format I/O
@@ -108,7 +112,7 @@ those that read from an arbitrary stream are also generic over a `Read + Seek` t
 - `io/mzml/reading_shared.rs` holds parsing code shared by the sync and async mzML readers. The imzML and mzMLb readers build on the mzML parser.
 - `io/tdf/` has both `TDFFrameReaderType` (ion mobility frames) and `TDFSpectrumReaderType` (spectra).
 - `io/proxi.rs` (feature `proxi`) fetches spectra from remote PROXI services; `io/usi.rs` parses Universal Spectrum Identifiers.
-- `io/utils.rs` has `DetailLevel`, which controls whether readers decode peak data eagerly (`Full`, the default), defer it (`Lazy`), or skip it (`MetadataOnly`).
+- `DetailLevel` (`crates/mzdata-io-traits/src/utils.rs`) controls whether readers decode peak data eagerly (`Full`, the default), defer it (`Lazy`), or skip it (`MetadataOnly`).
 
 **Format dispatch** (`io/infer_format/`): `inference.rs` detects formats and `dispatch.rs` defines the dispatching readers.
 `MZReaderType<R, C, D>` is a `#[non_exhaustive]` enum whose variants are each concrete reader type guarded by their feature flag.
@@ -118,7 +122,7 @@ the `MZFileReader` trait from `mzdata::prelude`. `IMMZReaderType` is the ion mob
 
 `mz_read!` / `mz_write!` macros (in `io/shorthand.rs`, feature `shorthand`) are zero-overhead alternatives that avoid the `enum` dispatch but constrain the reader to a limited scope. Usage is discouraged outside of throwaway code.
 
-### `src/io/traits/` - reader/writer traits
+### `mzdata-io-traits` - reader/writer traits
 
 - `SpectrumSource<C, D, S>` - base trait; extends `Iterator<Item=S>`, provides `get_spectrum_by_id/index/time`
 - `RandomAccessSpectrumIterator` - adds `start_from_*` methods

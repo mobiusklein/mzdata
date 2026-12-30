@@ -1,6 +1,6 @@
 use std::{io, ops::{Deref, DerefMut}};
 
-use crate::io::DetailLevel;
+use crate::DetailLevel;
 
 pub trait SeekRead: io::Read + io::Seek {}
 impl<T: io::Read + io::Seek> SeekRead for T {}

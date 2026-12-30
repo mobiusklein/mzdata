@@ -1676,10 +1676,10 @@ dependencies = [
  "flate2",
  "hex",
  "identity-hash",
- "indexmap 2.13.0",
  "jiff 1.1.0",
  "log",
  "mzdata-bindata",
+ "mzdata-io-traits",
  "mzdata-meta",
  "mzdata-param",
  "mzdata-spectrum",
@@ -1722,6 +1722,25 @@ dependencies = [
  "serde_with",
  "thiserror 2.0.18",
  "zstd 0.13.3",
+]
+
+[[package]]
+name = "mzdata-io-traits"
+version = "0.72.1"
+dependencies = [
+ "flate2",
+ "hex",
+ "indexmap 2.13.0",
+ "log",
+ "mzdata-bindata",
+ "mzdata-meta",
+ "mzdata-param",
+ "mzdata-spectrum",
+ "mzpeaks",
+ "serde",
+ "serde_json",
+ "sha1",
+ "thiserror 2.0.18",
 ]
 
 [[package]]

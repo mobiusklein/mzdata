@@ -25,7 +25,7 @@ jobs:
       - name: Test serde features independently
         shell: bash
         run: |
-          for package in mzdata-bindata mzdata-meta mzdata-spectrum; do
+          for package in mzdata-bindata mzdata-meta mzdata-spectrum mzdata-io-traits; do
             cargo test --locked -p "$package" --no-default-features --features serde --lib
           done
       - name: Test compression features independently

@@ -10,14 +10,15 @@ use mzpeaks::{
     CentroidLike, DeconvolutedCentroidLike, IonMobility, KnownCharge, Mass, MZ,
 };
 
-use crate::spectrum::{IonMobilityFrameLike, MultiLayerIonMobilityFrame};
-use crate::{io::traits::ArrayTypeDiscovery, spectrum::spectrum_types::MultiLayerSpectrum};
-use crate::{io::ChromatogramSource, spectrum::group::IonMobilityFrameGroupingIterator};
-use crate::{
-    io::{DetailLevel, OffsetIndex},
-    prelude::{MSDataFileMetadata, SpectrumLike},
-    spectrum::{HasIonMobility, IonMobilityFrameGroup},
+use mzdata_meta::MSDataFileMetadata;
+use mzdata_spectrum::{
+    HasIonMobility, IonMobilityFrameLike, MultiLayerIonMobilityFrame, MultiLayerSpectrum,
+    SpectrumLike,
 };
+
+use crate::group::{IonMobilityFrameGroup, IonMobilityFrameGroupingIterator};
+use crate::traits::{ArrayTypeDiscovery, ChromatogramSource};
+use crate::{DetailLevel, OffsetIndex};
 
 use super::{
     util::DetailLevelGuard, IonMobilityFrameGrouping, RandomAccessSpectrumIterator, ResetGuard,
@@ -348,7 +349,7 @@ impl<
 where
     R: MSDataFileMetadata,
 {
-    crate::delegate_impl_metadata_trait!(source);
+    mzdata_meta::delegate_impl_metadata_trait!(source);
 }
 
 /// Adapt a [`SpectrumSource`] that contains spectra with a non-scalar ion mobility
@@ -427,7 +428,7 @@ impl<
 where
     R: MSDataFileMetadata,
 {
-    crate::delegate_impl_metadata_trait!(source);
+    mzdata_meta::delegate_impl_metadata_trait!(source);
 }
 
 impl<
@@ -921,7 +922,7 @@ impl<
 where
     R: MSDataFileMetadata,
 {
-    crate::delegate_impl_metadata_trait!(source);
+    mzdata_meta::delegate_impl_metadata_trait!(source);
 }
 
 impl<
@@ -1153,13 +1154,13 @@ mod async_traits {
     };
 
     use super::*;
-    use crate::io::traits::{AsyncRandomAccessSpectrumIterator, AsyncSpectrumSource};
+    use crate::traits::{AsyncRandomAccessSpectrumIterator, AsyncSpectrumSource};
 
     /// An asynchronous analog of [`IonMobilityFrameSource`], the base trait defining
     /// the behaviors of an async source of ion mobility frames.
     ///
     /// This is the frame-side mirror of
-    /// [`AsyncSpectrumSource`](crate::io::traits::AsyncSpectrumSource).
+    /// [`AsyncSpectrumSource`](crate::traits::AsyncSpectrumSource).
     pub trait AsyncIonMobilityFrameSource<
         C: FeatureLike<MZ, IonMobility> = Feature<MZ, IonMobility>,
         D: FeatureLike<Mass, IonMobility> + KnownCharge = ChargedFeature<Mass, IonMobility>,
@@ -1348,7 +1349,7 @@ mod async_traits {
     }
 
     /// A [`Stream`] over ion mobility frames, the frame-side analog of
-    /// [`SpectrumStream`](crate::io::traits::SpectrumStream).
+    /// [`SpectrumStream`](crate::traits::SpectrumStream).
     pub trait IonMobilityFrameStream<
         C: FeatureLike<MZ, IonMobility> = Feature<MZ, IonMobility>,
         D: FeatureLike<Mass, IonMobility> + KnownCharge = ChargedFeature<Mass, IonMobility>,
@@ -1434,7 +1435,7 @@ mod async_traits {
     where
         R: MSDataFileMetadata,
     {
-        crate::delegate_impl_metadata_trait!(source);
+        mzdata_meta::delegate_impl_metadata_trait!(source);
     }
 
     impl<
@@ -1641,7 +1642,7 @@ pub use async_traits::{
 #[cfg(all(test, feature = "async_partial"))]
 mod async_trait_tests {
     use super::*;
-    use crate::io::traits::{AsyncRandomAccessSpectrumIterator, AsyncSpectrumSource};
+    use crate::traits::{AsyncRandomAccessSpectrumIterator, AsyncSpectrumSource};
     use futures::StreamExt;
     use mzpeaks::{CentroidPeak, DeconvolutedPeak};
 
@@ -1670,7 +1671,7 @@ mod async_trait_tests {
             if self.fail_on == Some(self.level) || index != 0 {
                 return None;
             }
-            let description = crate::spectrum::IonMobilityFrameDescription {
+            let description = mzdata_spectrum::IonMobilityFrameDescription {
                 index: 42,
                 ..Default::default()
             };

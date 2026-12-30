@@ -2468,13 +2468,13 @@ dependencies = [
  "hdf5-sys",
  "hex",
  "identity-hash",
- "indexmap 2.14.0",
  "jiff 1.1.0",
  "libloading 0.8.9",
  "libz-sys",
  "log",
  "mzcv",
  "mzdata-bindata",
+ "mzdata-io-traits",
  "mzdata-meta",
  "mzdata-param",
  "mzdata-spectrum",
@@ -2484,7 +2484,6 @@ dependencies = [
  "num-traits",
  "parking_lot 0.12.5",
  "phf",
- "pin-project-lite",
  "quick-xml",
  "rayon",
  "regex",
@@ -2524,6 +2523,30 @@ dependencies = [
  "serde_with",
  "thiserror 2.0.20",
  "zstd 0.13.3",
+]
+
+[[package]]
+name = "mzdata-io-traits"
+version = "0.72.1"
+dependencies = [
+ "flate2",
+ "futures",
+ "hex",
+ "indexmap 2.14.0",
+ "log",
+ "mzdata-bindata",
+ "mzdata-meta",
+ "mzdata-param",
+ "mzdata-spectrum",
+ "mzpeaks",
+ "pin-project-lite",
+ "rayon",
+ "serde",
+ "serde_json",
+ "sha1",
+ "tempfile",
+ "thiserror 2.0.20",
+ "tokio",
 ]
 
 [[package]]

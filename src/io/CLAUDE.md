@@ -9,13 +9,14 @@ Loaded in addition to the root `CLAUDE.md`, which has the table of formats, feat
 | Detect a format from a path or byte prefix | `infer_format/inference.rs` |
 | Open any format, or add a method to `MZReader` | `infer_format/dispatch.rs` |
 | Path, stdin or channel to reader or writer (`Source`, `Sink`) | `infer_format/pipeline.rs` |
-| Spectrum traits, `MemorySpectrumSource`, `StreamingSpectrumIterator` | `traits/spectrum.rs` |
-| Ion mobility frame traits, `Generic3DIonMobilityFrameSource` | `traits/frame.rs` |
-| `DetailLevelGuard`, `ResetGuard`, `ReinterpretPeakTypesError` | `traits/util.rs` |
-| `DetailLevel`, `PreBufferedStream` | `utils.rs` |
+| I/O traits, `OffsetIndex`, `DetailLevel`, guards, stream and gzip helpers | `crates/mzdata-io-traits/`; see its `CLAUDE.md` |
+| `PeakPicking` | `traits/peak_picking.rs` |
 | mzML state machine traits, file metadata parsing, index parsing | `mzml/reading_shared.rs` |
 | mzML spectrum construction (`SpectrumBuilding`, `MzMLSpectrumBuilder`) | `mzml/reader.rs` |
 | Thermo instrument model to component mapping | `thermo/instruments.rs` |
+
+`traits.rs`, `utils.rs`, `offset_index.rs` and `compression.rs` here only re-export `mzdata-io-traits`. They also hold the tests of
+that code that need a concrete reader.
 
 ## Invariants
 
