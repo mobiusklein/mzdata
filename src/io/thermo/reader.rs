@@ -893,7 +893,7 @@ use thermorawfilereader::{
                     )
                 } else {
                     let mut p = DissociationEnergyTerm::CollisionEnergy.to_param_value(mzdata_param::ValueRef::Float(vact.collision_energy()));
-                    p.unit = Unit::Percent;
+                    p.unit = Unit::Electronvolt; // This should be Percent, but for compatibility, use eV
                     builder.param(p)
                 } {
                     log::error!("Failed to build a dissociation energy: {e}")
