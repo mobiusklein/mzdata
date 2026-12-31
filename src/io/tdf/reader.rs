@@ -2094,6 +2094,58 @@ mod test {
 
     use super::*;
 
+    const TDF_PATH: &str = "test/data/diaPASEF.d";
+
+    #[test]
+    fn test_source_file_checksums() {
+        let enabled = TDFFrameReader::new_with_checksums(TDF_PATH, true).unwrap();
+        let disabled = TDFFrameReader::new_with_checksums(TDF_PATH, false).unwrap();
+        let mut description = enabled.file_description().clone();
+        assert_eq!(description.source_files.len(), 2);
+        for (source, name) in description
+            .source_files
+            .iter_mut()
+            .zip(["analysis.tdf", "analysis.tdf_bin"])
+        {
+            assert_eq!(source.name, name);
+            let sha1 = source.remove_param_by_curie(&curie!(MS:1000569)).unwrap();
+            let expected = checksum_file(&Path::new(TDF_PATH).join(name)).unwrap();
+            assert_eq!(sha1.value.to_string(), expected);
+        }
+        assert_eq!(&description, disabled.file_description());
+
+        let default = if cfg!(debug_assertions) {
+            &disabled
+        } else {
+            &enabled
+        };
+        assert_eq!(
+            TDFFrameReader::new(TDF_PATH).unwrap().file_description(),
+            default.file_description()
+        );
+        assert_eq!(
+            TDFSpectrumReader::new(TDF_PATH).unwrap().file_description(),
+            default.file_description()
+        );
+    }
+
+    #[test]
+    fn test_spectrum_reader_checksum_modes() {
+        let mut enabled = TDFSpectrumReader::new_with_checksums(TDF_PATH, true).unwrap();
+        let mut disabled = TDFSpectrumReader::new_with_checksums(TDF_PATH, false).unwrap();
+        for (reader, compute_checksums) in [(&mut enabled, true), (&mut disabled, false)] {
+            let frames = TDFFrameReader::new_with_checksums(TDF_PATH, compute_checksums).unwrap();
+            assert_eq!(reader.file_description(), frames.file_description());
+            assert_eq!(reader.len(), 9);
+            assert_eq!(reader.next().unwrap().index(), 0);
+        }
+        let a = enabled.frame_reader().raw_frame_reader().get(1).unwrap();
+        let b = disabled.frame_reader().raw_frame_reader().get(1).unwrap();
+        assert_eq!(a.scan_offsets, b.scan_offsets);
+        assert_eq!(a.tof_indices, b.tof_indices);
+        assert_eq!(a.intensities, b.intensities);
+    }
+
     #[test]
     fn test_tdf_spectrum() -> io::Result<()> {
         let mut reader = TDFSpectrumReader::open_path("test/data/diaPASEF.d")?;
