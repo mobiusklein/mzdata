@@ -32,6 +32,14 @@ macro_rules! param_value_int {
                 }
             }
         }
+
+        impl TryFrom<Value> for $val {
+            type Error = ParamValueParseError;
+
+            fn try_from(value: Value) -> Result<Self, Self::Error> {
+                Ok(value.to_i64()? as $val)
+            }
+        }
     };
 }
 
@@ -56,6 +64,14 @@ macro_rules! param_value_float {
                 } else {
                     Self::Empty
                 }
+            }
+        }
+
+        impl TryFrom<Value> for $val {
+            type Error = ParamValueParseError;
+
+            fn try_from(value: Value) -> Result<Self, Self::Error> {
+                Ok(value.to_f64()? as $val)
             }
         }
     };
@@ -103,6 +119,13 @@ impl From<Cow<'_, str>> for Value {
         Value::wrap(&value)
     }
 }
+
+impl From<bool> for Value {
+    fn from(value: bool) -> Self {
+        Self::Boolean(value)
+    }
+}
+
 
 /// Access a parameter's value, with specific coercion rules
 /// and eager type conversion.
@@ -180,6 +203,22 @@ pub trait ParamValue {
 
     /// Get the value as a slice
     fn as_slice(&self) -> Cow<'_, [Value]>;
+
+    /// Convert a [`ParamValue`] instance into a `Vec` of some value type-compatible instance.
+    ///
+    /// This method additionally splits a string value type on ",", which will tokenize strings before
+    /// attempting to convert them.
+    fn as_vec_of<T>(&self) -> Result<Vec<T>, ParamValueParseError> where for<'a> T: TryFrom<ValueRef<'a>, Error = ParamValueParseError> {
+        if self.is_list() {
+            let s = self.as_slice();
+            s.iter().map(|v| v.as_ref().try_into()).collect()
+        } else if self.is_str() {
+            let s = self.as_str();
+            s.split(",").map(|v| ValueRef::String(Cow::Borrowed(v)).try_into()).collect()
+        } else {
+            [self].iter().map(|v| v.as_ref().try_into()).collect()
+        }
+    }
 
     /// Convert the value's string representation to `T` if possible
     fn parse<T: FromStr>(&self) -> Result<T, T::Err>;

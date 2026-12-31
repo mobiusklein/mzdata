@@ -1,5 +1,9 @@
 use std::fmt::Display;
 
+use mzdata_param::{
+    CURIE, Param, ParamCow, ParamLike, ParamValue, ParamValueParseError, Unit, Value, ValueRef,
+};
+
 crate::cvmap! {
     #[flag_type=i32]
     #[allow(unused)]
@@ -88,68 +92,287 @@ crate::cvmap! {
 }
 
 impl DissociationMethodTerm {
-
     /// Test if the dissociation method is based upon the transfer of electrons to or from
     /// a radical ion reagent
-    pub fn is_electronic(&self) -> bool {
-        matches!(self, Self::ElectronActivatedDissociation
-            | Self::ElectronCaptureDissociation
-            | Self::ElectronTransferDissociation
-            | Self::NegativeElectronTransferDissociation)
+    pub const fn is_electronic(&self) -> bool {
+        matches!(
+            self,
+            Self::ElectronActivatedDissociation
+                | Self::ElectronCaptureDissociation
+                | Self::ElectronTransferDissociation
+                | Self::NegativeElectronTransferDissociation
+        )
+    }
+
+    /// Whether or not the dissociation method is supplemental
+    pub const fn is_supplemental(&self) -> bool {
+        matches!(self, Self::SupplementalCollisionInducedDissociation
+                    | Self::SupplementalBeamTypeCollisionInducedDissociation)
     }
 
     /// Test if the dissociation method is based upon a reaction following collision with a neutral gas
-    pub fn is_collisional(&self) -> bool {
-        matches!(self, Self::CollisionInducedDissociation
-            | Self::LowEnergyCollisionInducedDissociation
-            | Self::BeamTypeCollisionInducedDissociation
-            | Self::TrapTypeCollisionInducedDissociation
-            | Self::InSourceCollisionInducedDissociation
-            | Self::SupplementalBeamTypeCollisionInducedDissociation
-            | Self::SupplementalCollisionInducedDissociation
-            | Self::HigherEnergyBeamTypeCollisionInducedDissociation)
+    pub const fn is_collisional(&self) -> bool {
+        matches!(
+            self,
+            Self::CollisionInducedDissociation
+                | Self::LowEnergyCollisionInducedDissociation
+                | Self::BeamTypeCollisionInducedDissociation
+                | Self::TrapTypeCollisionInducedDissociation
+                | Self::InSourceCollisionInducedDissociation
+                | Self::SupplementalBeamTypeCollisionInducedDissociation
+                | Self::SupplementalCollisionInducedDissociation
+                | Self::HigherEnergyBeamTypeCollisionInducedDissociation
+        )
     }
 }
 
-crate::cvmap! {
-    #[value_type=f32]
-    #[flag_type=i32]
-    #[doc = "Energy for an ion experiencing some form of dissociation"]
-    #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
-    /*[[[cog
-    import cog
-    import subprocess
-    buf = subprocess.check_output(['python', 'cv/extract_energy.py']).decode('utf8')
-    for line in buf.splitlines():
-        cog.outl(line)
-    ]]]*/
-    pub enum DissociationEnergyTerm {
-        #[term(cv=MS, accession=1000045, name="collision energy", flags={0}, parents={["MS:1000510"]})]
-        #[doc = "collision energy - Energy for an ion experiencing collision with a stationary gas particle resulting in dissociation of the ion."]
-        CollisionEnergy(f32),
-        #[term(cv=MS, accession=1000138, name="normalized collision energy", flags={0}, parents={["MS:1000510"]})]
-        #[doc = "normalized collision energy - Instrument setting, expressed in percent, for adjusting collisional energies of ions in an effort to provide equivalent excitation of all ions."]
-        NormalizedCollisionEnergy(f32),
-        #[term(cv=MS, accession=1002013, name="collision energy ramp start", flags={0}, parents={["MS:1000045"]})]
-        #[doc = "collision energy ramp start - Collision energy at the start of the collision energy ramp."]
-        CollisionEnergyRampStart(f32),
-        #[term(cv=MS, accession=1002014, name="collision energy ramp end", flags={0}, parents={["MS:1000045"]})]
-        #[doc = "collision energy ramp end - Collision energy at the end of the collision energy ramp."]
-        CollisionEnergyRampEnd(f32),
-        #[term(cv=MS, accession=1002218, name="percent collision energy ramp start", flags={0}, parents={["MS:1000138"]})]
-        #[doc = "percent collision energy ramp start - Collision energy at the start of the collision energy ramp in percent, normalized to the mass of the ion."]
-        PercentCollisionEnergyRampStart(f32),
-        #[term(cv=MS, accession=1002219, name="percent collision energy ramp end", flags={0}, parents={["MS:1000138"]})]
-        #[doc = "percent collision energy ramp end - Collision energy at the end of the collision energy ramp in percent, normalized to the mass of the ion."]
-        PercentCollisionEnergyRampEnd(f32),
-        #[term(cv=MS, accession=1002680, name="supplemental collision energy", flags={0}, parents={["MS:1000510"]})]
-        #[doc = "supplemental collision energy - Energy for an ion experiencing supplemental collision with a stationary gas particle resulting in dissociation of the ion."]
-        SupplementalCollisionEnergy(f32),
-        #[term(cv=MS, accession=1003410, name="electron beam energy", flags={0}, parents={["MS:1000510"]})]
-        #[doc = "electron beam energy - The kinetic energy of the electron beam used in dissociation methods induced by a free electron beam, such as electron-capture dissociation (ECD), electron-detachment dissociation (EDD), and electron-activated dissociation (EAD)."]
-        ElectronBeamEnergy(f32),
+#[doc = "Energy for an ion experiencing some form of dissociation"]
+#[derive(Debug, Clone, PartialEq, PartialOrd)]
+pub enum DissociationEnergyTerm {
+    #[doc = "collision energy - Energy for an ion experiencing collision with a stationary gas particle resulting in dissociation of the ion."]
+    CollisionEnergy,
+    #[doc = "normalized collision energy - Instrument setting, expressed in percent, for adjusting collisional energies of ions in an effort to provide equivalent excitation of all ions."]
+    NormalizedCollisionEnergy,
+    #[doc = "collision energy ramp start - Collision energy at the start of the collision energy ramp."]
+    CollisionEnergyRampStart,
+    #[doc = "collision energy ramp end - Collision energy at the end of the collision energy ramp."]
+    CollisionEnergyRampEnd,
+    #[doc = "percent collision energy ramp start - Collision energy at the start of the collision energy ramp in percent, normalized to the mass of the ion."]
+    PercentCollisionEnergyRampStart,
+    #[doc = "percent collision energy ramp end - Collision energy at the end of the collision energy ramp in percent, normalized to the mass of the ion."]
+    PercentCollisionEnergyRampEnd,
+    #[doc = "supplemental collision energy - Energy for an ion experiencing supplemental collision with a stationary gas particle resulting in dissociation of the ion."]
+    SupplementalCollisionEnergy,
+    #[doc = "electron beam energy - The kinetic energy of the electron beam used in dissociation methods induced by a free electron beam, such as electron-capture dissociation (ECD), electron-detachment dissociation (EDD), and electron-activated dissociation (EAD)."]
+    ElectronBeamEnergy,
+    #[doc = "collision energy steps - The set of collision energies applied to the precursor ions of a single spectrum, whose fragment ions are recorded together in that spectrum (stepped collision energy). Given in electronvolts, or in percent for normalized collision energies."]
+    CollisionEnergySteps,
+}
+
+#[doc = r" These methods are part of the controlled vocabulary mapping"]
+impl DissociationEnergyTerm {
+    #[doc = r" Retrieve the accession number for this term, independent of its controlled vocabulary"]
+    pub const fn accession(&self) -> crate::params::AccessionIntCode {
+        match self {
+            Self::CollisionEnergy => 1000045,
+            Self::NormalizedCollisionEnergy => 1000138,
+            Self::CollisionEnergyRampStart => 1002013,
+            Self::CollisionEnergyRampEnd => 1002014,
+            Self::PercentCollisionEnergyRampStart => 1002218,
+            Self::PercentCollisionEnergyRampEnd => 1002219,
+            Self::SupplementalCollisionEnergy => 1002680,
+            Self::ElectronBeamEnergy => 1003410,
+            Self::CollisionEnergySteps => 1004055,
+        }
     }
-    //[[[end]]] (sum: JSWX/2BnuQ)
+    pub const fn curie(&self) -> crate::params::CURIE {
+        crate::params::CURIE::new(self.controlled_vocabulary(), self.accession())
+    }
+    #[doc = r" Retrieve the controlled vocabulary this term belongs to"]
+    pub const fn controlled_vocabulary(&self) -> crate::params::ControlledVocabulary {
+        match self {
+            Self::CollisionEnergy => crate::params::ControlledVocabulary::MS,
+            Self::NormalizedCollisionEnergy => crate::params::ControlledVocabulary::MS,
+            Self::CollisionEnergyRampStart => crate::params::ControlledVocabulary::MS,
+            Self::CollisionEnergyRampEnd => crate::params::ControlledVocabulary::MS,
+            Self::PercentCollisionEnergyRampStart => crate::params::ControlledVocabulary::MS,
+            Self::PercentCollisionEnergyRampEnd => crate::params::ControlledVocabulary::MS,
+            Self::SupplementalCollisionEnergy => crate::params::ControlledVocabulary::MS,
+            Self::ElectronBeamEnergy => crate::params::ControlledVocabulary::MS,
+            Self::CollisionEnergySteps => crate::params::ControlledVocabulary::MS,
+        }
+    }
+    #[doc = r" Retrieve the plain text human readable name for this term"]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::CollisionEnergy => "collision energy",
+            Self::NormalizedCollisionEnergy => "normalized collision energy",
+            Self::CollisionEnergyRampStart => "collision energy ramp start",
+            Self::CollisionEnergyRampEnd => "collision energy ramp end",
+            Self::PercentCollisionEnergyRampStart => "percent collision energy ramp start",
+            Self::PercentCollisionEnergyRampEnd => "percent collision energy ramp end",
+            Self::SupplementalCollisionEnergy => "supplemental collision energy",
+            Self::ElectronBeamEnergy => "electron beam energy",
+            Self::CollisionEnergySteps => "collision energy steps",
+        }
+    }
+    #[doc = r" Attempt to map a string by name to retrieve one of the terms from this"]
+    #[doc = r" set."]
+    #[doc = r""]
+    #[doc = r" If no match is found, [`None`] is returned."]
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "collision energy" => Some(Self::CollisionEnergy),
+            "normalized collision energy" => Some(Self::NormalizedCollisionEnergy),
+            "collision energy ramp start" => Some(Self::CollisionEnergyRampStart),
+            "collision energy ramp end" => Some(Self::CollisionEnergyRampEnd),
+            "percent collision energy ramp start" => Some(Self::PercentCollisionEnergyRampStart),
+            "percent collision energy ramp end" => Some(Self::PercentCollisionEnergyRampEnd),
+            "supplemental collision energy" => Some(Self::SupplementalCollisionEnergy),
+            "electron beam energy" => Some(Self::ElectronBeamEnergy),
+            "collision energy steps" => Some(Self::CollisionEnergySteps),
+            _ => None,
+        }
+    }
+    #[doc = r" Attempt to map the numeric accession number to retrieve one of the terms from this"]
+    #[doc = r" set."]
+    #[doc = r""]
+    #[doc = r" If no match is found, [`None`] is returned."]
+    pub const fn from_accession(accession: crate::params::AccessionIntCode) -> Option<Self> {
+        match accession {
+            1000045 => Some(Self::CollisionEnergy),
+            1000138 => Some(Self::NormalizedCollisionEnergy),
+            1002013 => Some(Self::CollisionEnergyRampStart),
+            1002014 => Some(Self::CollisionEnergyRampEnd),
+            1002218 => Some(Self::PercentCollisionEnergyRampStart),
+            1002219 => Some(Self::PercentCollisionEnergyRampEnd),
+            1002680 => Some(Self::SupplementalCollisionEnergy),
+            1003410 => Some(Self::ElectronBeamEnergy),
+            1004055 => Some(Self::CollisionEnergySteps),
+            _ => None,
+        }
+    }
+
+    #[doc = r" Convert this term into a [`ParamCow`](crate::params::ParamCow) a specific boxed value."]
+    pub const fn to_param_value(&self, value: ValueRef<'static>) -> ParamCow<'static> {
+        ParamCow::const_new(
+            self.name(),
+            value,
+            Some(self.accession()),
+            Some(self.controlled_vocabulary()),
+            crate::params::Unit::Unknown,
+        )
+    }
+    #[doc = r" Convert a [`CURIE`]($crate::params::CURIE) by accession."]
+    #[doc = r""]
+    #[doc = r" If no match is found, [`None`] is returned."]
+    pub fn from_curie(curie: &crate::params::CURIE) -> Option<Self> {
+        if matches!(
+            curie.controlled_vocabulary,
+            crate::params::ControlledVocabulary::MS
+        ) {
+            Self::from_accession(curie.accession)
+        } else {
+            None
+        }
+    }
+    #[doc = r" Attempt to convert a [`ParamCow`](crate::params::ParamCow) to a term from this set."]
+    #[doc = r""]
+    #[doc = r" If no match is found, [`None`] is returned."]
+    #[doc = r""]
+    #[doc = r" # Note"]
+    #[doc = r" This method can be called in `const` contexts, requiring the type be [`ParamCow`](crate::params::ParamCow) with a `'static`"]
+    #[doc = r" lifetime parameter, but the regular [`From`] trait is implemented for all [`ParamLike`](crate::params::ParamLike) types."]
+    pub fn from_param(p: &ParamCow<'static>) -> Option<Self> {
+        if let Some(acc) = p.accession {
+            Self::from_accession(acc)
+        } else {
+            None
+        }
+    }
+
+    /// Whether the
+    pub fn single_term_value(&self) -> bool {
+        match self {
+            Self::CollisionEnergy => true,
+            Self::NormalizedCollisionEnergy => true,
+            Self::CollisionEnergyRampStart => false,
+            Self::CollisionEnergyRampEnd => false,
+            Self::PercentCollisionEnergyRampStart => false,
+            Self::PercentCollisionEnergyRampEnd => false,
+            Self::SupplementalCollisionEnergy => false,
+            Self::ElectronBeamEnergy => true,
+            Self::CollisionEnergySteps => true,
+        }
+    }
+    #[doc = r" Retrieve the list of zero or more terms in the set which are"]
+    #[doc = r" parents of this term."]
+    pub fn parents(&self) -> Vec<Self> {
+        match self {
+            Self::CollisionEnergy => { ["MS:1000510"] }
+                .iter()
+                .flat_map(|s: &&str| {
+                    let curie = s.parse::<crate::params::CURIE>().unwrap();
+                    Self::from_accession(curie.accession)
+                })
+                .collect(),
+            Self::NormalizedCollisionEnergy => { ["MS:1000510"] }
+                .iter()
+                .flat_map(|s: &&str| {
+                    let curie = s.parse::<crate::params::CURIE>().unwrap();
+                    Self::from_accession(curie.accession)
+                })
+                .collect(),
+            Self::CollisionEnergyRampStart => { ["MS:1000045"] }
+                .iter()
+                .flat_map(|s: &&str| {
+                    let curie = s.parse::<crate::params::CURIE>().unwrap();
+                    Self::from_accession(curie.accession)
+                })
+                .collect(),
+            Self::CollisionEnergyRampEnd => { ["MS:1000045"] }
+                .iter()
+                .flat_map(|s: &&str| {
+                    let curie = s.parse::<crate::params::CURIE>().unwrap();
+                    Self::from_accession(curie.accession)
+                })
+                .collect(),
+            Self::PercentCollisionEnergyRampStart => { ["MS:1000138"] }
+                .iter()
+                .flat_map(|s: &&str| {
+                    let curie = s.parse::<crate::params::CURIE>().unwrap();
+                    Self::from_accession(curie.accession)
+                })
+                .collect(),
+            Self::PercentCollisionEnergyRampEnd => { ["MS:1000138"] }
+                .iter()
+                .flat_map(|s: &&str| {
+                    let curie = s.parse::<crate::params::CURIE>().unwrap();
+                    Self::from_accession(curie.accession)
+                })
+                .collect(),
+            Self::SupplementalCollisionEnergy => { ["MS:1000510"] }
+                .iter()
+                .flat_map(|s: &&str| {
+                    let curie = s.parse::<crate::params::CURIE>().unwrap();
+                    Self::from_accession(curie.accession)
+                })
+                .collect(),
+            Self::ElectronBeamEnergy => { ["MS:1000510"] }
+                .iter()
+                .flat_map(|s: &&str| {
+                    let curie = s.parse::<crate::params::CURIE>().unwrap();
+                    Self::from_accession(curie.accession)
+                })
+                .collect(),
+            Self::CollisionEnergySteps => { ["MS:1000510"] }
+                .iter()
+                .flat_map(|s: &&str| {
+                    let curie = s.parse::<crate::params::CURIE>().unwrap();
+                    Self::from_accession(curie.accession)
+                })
+                .collect(),
+        }
+    }
+}
+impl<P> From<P> for DissociationEnergyTerm
+where
+    P: ParamLike,
+{
+    fn from(value: P) -> Self {
+        Self::from_curie(&value.curie().expect(concat!(
+            "Cannot convert an uncontrolled parameter to ",
+            stringify!(DissociationEnergyTerm)
+        )))
+        .unwrap_or_else(|| {
+            panic!(
+                "Could not map {:?}:{} to {}",
+                value.controlled_vocabulary().unwrap(),
+                value.accession().unwrap(),
+                stringify!(DissociationEnergyTerm)
+            )
+        })
+    }
 }
 
 impl Display for DissociationEnergyTerm {
@@ -161,76 +384,578 @@ impl Display for DissociationEnergyTerm {
 impl DissociationEnergyTerm {
     /// Is the collision energy supplemental to another dissociation method?
     pub const fn is_supplemental(&self) -> bool {
-        matches!(self, Self::SupplementalCollisionEnergy(_))
+        matches!(self, Self::SupplementalCollisionEnergy)
     }
 
     /// Is this the start of an energy ramp?
     pub const fn is_ramp_start(&self) -> bool {
-        matches!(self, Self::CollisionEnergyRampStart(_) | Self::PercentCollisionEnergyRampStart(_))
+        matches!(
+            self,
+            Self::CollisionEnergyRampStart | Self::PercentCollisionEnergyRampStart
+        )
     }
 
     /// Is this the end of an energy ramp?
     pub const fn is_ramp_end(&self) -> bool {
-        matches!(self, Self::CollisionEnergyRampEnd(_) | Self::PercentCollisionEnergyRampEnd(_))
+        matches!(
+            self,
+            Self::CollisionEnergyRampEnd | Self::PercentCollisionEnergyRampEnd
+        )
     }
+}
 
-    /// Get the scalar energy value for this term
-    pub const fn energy(&self) -> f32 {
-        *match self {
-            DissociationEnergyTerm::CollisionEnergy(x) => x,
-            DissociationEnergyTerm::NormalizedCollisionEnergy(x) => x,
-            DissociationEnergyTerm::CollisionEnergyRampStart(x) => x,
-            DissociationEnergyTerm::CollisionEnergyRampEnd(x) => x,
-            DissociationEnergyTerm::PercentCollisionEnergyRampStart(x) => x,
-            DissociationEnergyTerm::PercentCollisionEnergyRampEnd(x) => x,
-            DissociationEnergyTerm::SupplementalCollisionEnergy(x) => x,
-            DissociationEnergyTerm::ElectronBeamEnergy(x) => x,
-        }
+#[derive(Debug, Default, Clone, PartialEq, PartialOrd)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct NonEmptySlice<T>(Box<[T]>);
+
+impl<T> AsRef<[T]> for NonEmptySlice<T> {
+    fn as_ref(&self) -> &[T] {
+        <Box<[T]> as AsRef<[T]>>::as_ref(&self.0)
     }
+}
 
-    /// Get a mutable reference to the energy in the term
-    pub fn energy_mut(&mut self) -> &mut f32 {
-        match self {
-            DissociationEnergyTerm::CollisionEnergy(x) => x,
-            DissociationEnergyTerm::NormalizedCollisionEnergy(x) => x,
-            DissociationEnergyTerm::CollisionEnergyRampStart(x) => x,
-            DissociationEnergyTerm::CollisionEnergyRampEnd(x) => x,
-            DissociationEnergyTerm::PercentCollisionEnergyRampStart(x) => x,
-            DissociationEnergyTerm::PercentCollisionEnergyRampEnd(x) => x,
-            DissociationEnergyTerm::SupplementalCollisionEnergy(x) => x,
-            DissociationEnergyTerm::ElectronBeamEnergy(x) => x,
+impl<T> From<T> for NonEmptySlice<T> {
+    fn from(value: T) -> Self {
+        Self(Box::new([value]))
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum NonEmptyError {
+    #[error("NonEmpty can only be created from a scalar or a non-empty collection")]
+    EmptyValue,
+}
+
+impl<T: Clone> TryFrom<Box<[T]>> for NonEmptySlice<T> {
+    type Error = NonEmptyError;
+
+    fn try_from(value: Box<[T]>) -> Result<Self, Self::Error> {
+        if value.is_empty() {
+            Err(NonEmptyError::EmptyValue)
+        } else {
+            Ok(Self(value.to_vec().into_boxed_slice()))
         }
     }
 }
 
-/// A [`DissociationEnergyTerm`] can be treated as a reference to their energy value
-impl AsRef<f32> for DissociationEnergyTerm {
-    fn as_ref(&self) -> &f32 {
-        match self {
-            DissociationEnergyTerm::CollisionEnergy(x) => x,
-            DissociationEnergyTerm::NormalizedCollisionEnergy(x) => x,
-            DissociationEnergyTerm::CollisionEnergyRampStart(x) => x,
-            DissociationEnergyTerm::CollisionEnergyRampEnd(x) => x,
-            DissociationEnergyTerm::PercentCollisionEnergyRampStart(x) => x,
-            DissociationEnergyTerm::PercentCollisionEnergyRampEnd(x) => x,
-            DissociationEnergyTerm::SupplementalCollisionEnergy(x) => x,
-            DissociationEnergyTerm::ElectronBeamEnergy(x) => x,
+impl<T> TryFrom<Vec<T>> for NonEmptySlice<T> {
+    type Error = NonEmptyError;
+
+    fn try_from(value: Vec<T>) -> Result<Self, Self::Error> {
+        if value.is_empty() {
+            Err(NonEmptyError::EmptyValue)
+        } else {
+            Ok(Self(value.into_boxed_slice()))
         }
     }
 }
 
-#[allow(unused)]
-#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+impl<T> core::ops::Index<usize> for NonEmptySlice<T> {
+    type Output = T;
+
+    fn index(&self, index: usize) -> &Self::Output {
+        self.0.index(index)
+    }
+}
+
+impl<T> core::ops::IndexMut<usize> for NonEmptySlice<T> {
+    fn index_mut(&mut self, index: usize) -> &mut Self::Output {
+        self.0.index_mut(index)
+    }
+}
+
+impl<T> NonEmptySlice<T> {
+    pub const fn first(&self) -> Option<&T> {
+        self.0.first()
+    }
+
+    pub const fn last(&self) -> Option<&T> {
+        self.0.last()
+    }
+
+    pub const fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn iter(&self) -> std::slice::Iter<'_, T> {
+        self.0.iter()
+    }
+
+    pub const fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+/// The unit determines if the energy is electronvolts (eV) or percent (neV)
+#[derive(Debug, Clone, PartialEq, PartialOrd)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum DissociationEnergy {
-    Energy(DissociationEnergyTerm),
-    Ramp { start: DissociationEnergyTerm, end: DissociationEnergyTerm },
-    Combined { primary: DissociationEnergyTerm, supplementary: DissociationEnergyTerm}
+    /// The basic form, a single collision or dissociation energy used.
+    Energy {
+        energy: f32,
+        unit: Unit,
+    },
+    /// A ramp between a start and end energy.
+    Ramp {
+        start: f32,
+        end: f32,
+        unit: Unit,
+    },
+    /// When two dissociation energies from distinct methods are used, one being explicitly
+    /// supplemental. These may have different units.
+    Combined {
+        primary: Box<DissociationEnergy>,
+        supplementary: Box<DissociationEnergy>,
+    },
+    /// The same dissociation method, applied at multiple energy levels, all with the same unit.
+    Stepped {
+        steps: NonEmptySlice<f32>,
+        unit: Unit,
+    },
 }
+
+impl Default for DissociationEnergy {
+    fn default() -> Self {
+        Self::Energy {
+            energy: 0.0,
+            unit: Unit::Electronvolt,
+        }
+    }
+}
+
+impl DissociationEnergy {
+    /// Get a scalar value for the
+    pub fn energy(&self) -> f32 {
+        match self {
+            DissociationEnergy::Energy { energy, unit: _ } => *energy,
+            DissociationEnergy::Ramp {
+                start,
+                end,
+                unit: _,
+            } => (start + end) / 2.0,
+            DissociationEnergy::Combined {
+                primary,
+                supplementary: _,
+            } => primary.energy(),
+            DissociationEnergy::Stepped { steps, unit: _ } => {
+                steps.iter().sum::<f32>() / steps.len() as f32
+            }
+        }
+    }
+
+    pub fn unit(&self) -> Unit {
+        match self {
+            DissociationEnergy::Energy { energy: _, unit } => *unit,
+            DissociationEnergy::Ramp {
+                start: _,
+                end: _,
+                unit,
+            } => *unit,
+            DissociationEnergy::Combined {
+                primary,
+                supplementary: _,
+            } => primary.unit(),
+            DissociationEnergy::Stepped { steps: _, unit } => *unit,
+        }
+    }
+
+    pub fn ramp(&self) -> Option<(f32, f32)> {
+        if let Self::Ramp { start, end, unit: _ } = self {
+            Some((*start, *end))
+        } else {
+            None
+        }
+    }
+
+    pub fn steps(&self) -> Option<&[f32]> {
+        if let Self::Stepped { steps, unit: _ } = self {
+            Some(steps.as_ref())
+        } else {
+            None
+        }
+    }
+
+    pub fn supplementary(&self) -> Option<&DissociationEnergy> {
+        if let Self::Combined {
+            primary: _,
+            supplementary,
+        } = self
+        {
+            Some(supplementary)
+        } else {
+            None
+        }
+    }
+
+    pub fn to_params(&self) -> Vec<Param> {
+        match self {
+            DissociationEnergy::Energy { energy, unit } => {
+                let mut t = DissociationEnergyTerm::CollisionEnergy.to_param_value(ValueRef::Float(*energy as f64));
+                t.unit = *unit;
+                vec![t.into()]
+            },
+            DissociationEnergy::Ramp { start, end, unit } => {
+                match unit {
+                    Unit::Electronvolt => {
+                        let mut start = DissociationEnergyTerm::CollisionEnergyRampStart.to_param_value(ValueRef::Float(*start as f64));
+                        let mut end = DissociationEnergyTerm::CollisionEnergyRampStart.to_param_value(ValueRef::Float(*end as f64));
+                        start.unit = *unit;
+                        end.unit = *unit;
+                        vec![start.into(), end.into()]
+                    },
+                    Unit::Percent => {
+                        let mut start = DissociationEnergyTerm::CollisionEnergyRampStart.to_param_value(ValueRef::Float(*start as f64));
+                        let mut end = DissociationEnergyTerm::CollisionEnergyRampStart.to_param_value(ValueRef::Float(*end as f64));
+                        start.unit = *unit;
+                        end.unit = *unit;
+                        vec![start.into(), end.into()]
+                    },
+                    _ => unimplemented!("{unit} is not supported when converting to dissociation energy ramps")
+                }
+            },
+            DissociationEnergy::Combined { primary, supplementary } => {
+                let mut out = primary.to_params();
+                out.extend(supplementary.to_params());
+                out
+            },
+            DissociationEnergy::Stepped { steps, unit } => {
+                let steps = ValueRef::List(steps.iter().map(|v| Value::Float(*v as f64)).collect());
+                let mut t = DissociationEnergyTerm::CollisionEnergySteps.to_param_value(steps);
+                t.unit = *unit;
+                vec![t.into()]
+            },
+        }
+    }
+}
+
+/// A `f32` is directly converted into a [`DissociationEnergy::Energy`] variant
+impl From<f32> for DissociationEnergy {
+    fn from(value: f32) -> Self {
+        Self::Energy {
+            energy: value,
+            unit: Unit::Electronvolt,
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum DissociationEnergyConversionError {
+    #[error("Could not convert the value to float: {0}")]
+    ValueError(
+        #[from]
+        #[source]
+        ParamValueParseError,
+    ),
+    #[error("The CURIE {0:?} does not fully define a collision energy")]
+    NotEnergy(Option<CURIE>),
+    #[error("Expected more than one value for this collision energy term")]
+    TooFewValues(
+        #[from]
+        #[source]
+        NonEmptyError,
+    ),
+    #[error("The provided unit {0} is not valid")]
+    InvalidUnit(Unit),
+    #[error("A partial ramp was defined with points {0:?} and {1:?}")]
+    IncompleteRamp(Option<f32>, Option<f32>),
+    #[error("Only a supplemental energy with unit {0} was provided, no primary energy was found")]
+    SupplementalOnly(Unit),
+}
+
+macro_rules! energy_from_param {
+    ($p:ty) => {
+        impl<'a> TryFrom<&'a $p> for DissociationEnergy {
+            type Error = DissociationEnergyConversionError;
+
+            fn try_from(value: &'a $p) -> Result<Self, Self::Error> {
+                if let Some(term) = value.curie().as_ref().and_then(DissociationEnergyTerm::from_curie) {
+                    match term {
+                        DissociationEnergyTerm::CollisionEnergy => Ok(Self::Energy { energy: value.value().to_f32()?, unit: Unit::Electronvolt }),
+                        DissociationEnergyTerm::NormalizedCollisionEnergy => Ok(Self::Energy { energy: value.value().to_f32()?, unit: Unit::Percent }),
+                        DissociationEnergyTerm::CollisionEnergyRampStart => Err(DissociationEnergyConversionError::NotEnergy(value.curie())),
+                        DissociationEnergyTerm::CollisionEnergyRampEnd => Err(DissociationEnergyConversionError::NotEnergy(value.curie())),
+                        DissociationEnergyTerm::PercentCollisionEnergyRampStart => Err(DissociationEnergyConversionError::NotEnergy(value.curie())),
+                        DissociationEnergyTerm::PercentCollisionEnergyRampEnd => Err(DissociationEnergyConversionError::NotEnergy(value.curie())),
+                        DissociationEnergyTerm::SupplementalCollisionEnergy => Err(DissociationEnergyConversionError::NotEnergy(value.curie())),
+                        DissociationEnergyTerm::ElectronBeamEnergy => Ok(Self::Energy { energy: value.value().to_f32()?, unit: Unit::Electronvolt }),
+                        DissociationEnergyTerm::CollisionEnergySteps => {
+                            let vals: Result<Vec<_>, ParamValueParseError> = value.value().as_vec_of::<f32>();
+                            let steps: NonEmptySlice<f32> = vals?.try_into()?;
+                            let unit = match value.unit() {
+                                Unit::Electronvolt | Unit::Percent => value.unit(),
+                                _ => {
+                                    log::debug!("{0} unit provided for collision energy, defaulting to electronvolts", value.unit());
+                                    Unit::Electronvolt
+                                }
+                            };
+                            Ok(Self::Stepped { steps, unit })
+                        },
+                    }
+                } else {
+                    Err(DissociationEnergyConversionError::NotEnergy(value.curie()))
+                }
+            }
+        }
+    };
+}
+
+energy_from_param!(Param);
+energy_from_param!(ParamCow<'_>);
+
+#[derive(Debug)]
+pub struct DissociationEnergyBuilder<'a, T: ParamLike + 'a, I: Iterator<Item = &'a T>>(I);
+
+impl<'a, T: ParamLike + 'a> From<&'a [T]>
+    for DissociationEnergyBuilder<'a, T, core::slice::Iter<'a, T>>
+{
+    fn from(value: &'a [T]) -> Self {
+        Self::new(value.iter())
+    }
+}
+
+impl<'a, T: ParamLike + 'a, I: Iterator<Item = &'a T>> DissociationEnergyBuilder<'a, T, I> {
+    pub fn new(items: I) -> Self {
+        Self(items)
+    }
+
+    pub fn build(self) -> Result<DissociationEnergy, DissociationEnergyConversionError> {
+        let mut state = DissociationEnergyBuilderState::default();
+        state = self
+            .0
+            .fold(Ok(state), |state, p| state.and_then(|s| s.param(p)))?;
+        state.build()
+    }
+}
+
+impl<'a, T: ParamLike + 'a> TryFrom<&'a [T]> for DissociationEnergy {
+    type Error = DissociationEnergyConversionError;
+
+    fn try_from(value: &'a [T]) -> Result<Self, Self::Error> {
+        DissociationEnergyBuilder::from(value).build()
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct DissociationEnergyBuilderState {
+    energy: Option<f32>,
+    ramp_start: Option<f32>,
+    ramp_end: Option<f32>,
+    steps: Option<NonEmptySlice<f32>>,
+    supplemental: Option<f32>,
+    unit: Unit,
+    supplemental_unit: Unit,
+}
+
+impl DissociationEnergyBuilderState {
+    fn unit_or_match(&mut self, value: Unit) {
+        if matches!(self.unit, Unit::Unknown) {
+            self.unit = value;
+        } else if self.unit != value {
+            log::debug!(
+                "While constructing dissociation energy, found conflicting units {0} and {1}",
+                self.unit,
+                value
+            );
+        }
+    }
+
+    fn default_unit(&mut self, p: &impl ParamLike, default: Unit) {
+        let _unit = p.unit();
+        self.unit_or_match(if _unit == Unit::Unknown {
+            log::debug!(
+                "No unit was provided for {0:?}|{1}={2}, defaulting to {3}",
+                p.curie(),
+                p.name(),
+                p.value(),
+                default
+            );
+            default
+        } else {
+            _unit
+        });
+    }
+
+    fn supplementary_energy(&self) -> Option<DissociationEnergy> {
+        self.supplemental.map(|v| DissociationEnergy::Energy {
+            energy: v,
+            unit: self.supplemental_unit,
+        })
+    }
+
+    fn main_energy(self) -> Result<DissociationEnergy, DissociationEnergyConversionError> {
+        let unit = self.unit;
+        if let Some(start) = self.ramp_start
+            && let Some(end) = self.ramp_end
+        {
+            Ok(DissociationEnergy::Ramp { start, end, unit })
+        } else if let Some(steps) = self.steps {
+            Ok(DissociationEnergy::Stepped { steps, unit })
+        } else if let Some(energy) = self.energy {
+            Ok(DissociationEnergy::Energy { energy, unit })
+        } else if self.ramp_start.is_some() || self.ramp_end.is_some() {
+            Err(DissociationEnergyConversionError::IncompleteRamp(
+                self.ramp_start,
+                self.ramp_end,
+            ))
+        } else {
+            Err(DissociationEnergyConversionError::NotEnergy(None))
+        }
+    }
+
+    fn update(
+        &mut self,
+        param: &impl ParamLike,
+        term: DissociationEnergyTerm,
+    ) -> Result<(), DissociationEnergyConversionError> {
+        match term {
+            DissociationEnergyTerm::CollisionEnergy
+            | DissociationEnergyTerm::ElectronBeamEnergy => {
+                self.energy = Some(param.value().to_f32()?);
+                self.default_unit(param, Unit::Electronvolt);
+            }
+            DissociationEnergyTerm::NormalizedCollisionEnergy => {
+                self.energy = Some(param.value().to_f32()?);
+                self.default_unit(param, Unit::Percent);
+            }
+            DissociationEnergyTerm::CollisionEnergyRampStart => {
+                self.ramp_start = Some(param.value().to_f32()?);
+                self.default_unit(param, Unit::Electronvolt);
+            }
+            DissociationEnergyTerm::CollisionEnergyRampEnd => {
+                self.ramp_end = Some(param.value().to_f32()?);
+                self.default_unit(param, Unit::Electronvolt);
+            }
+            DissociationEnergyTerm::PercentCollisionEnergyRampStart => {
+                self.ramp_start = Some(param.value().to_f32()?);
+                self.default_unit(param, Unit::Percent);
+            }
+            DissociationEnergyTerm::PercentCollisionEnergyRampEnd => {
+                self.ramp_end = Some(param.value().to_f32()?);
+                self.default_unit(param, Unit::Percent);
+            }
+            DissociationEnergyTerm::SupplementalCollisionEnergy => {
+                self.supplemental = Some(param.value().to_f32()?);
+                self.supplemental_unit = match param.unit() {
+                    Unit::Unknown => {
+                        log::debug!(
+                            "No unit was provided for {0:?}|{1}={2}, defaulting to {3}",
+                            param.curie(),
+                            param.name(),
+                            param.value(),
+                            Unit::Electronvolt
+                        );
+                        Unit::Electronvolt
+                    }
+                    x => x,
+                };
+            }
+            DissociationEnergyTerm::CollisionEnergySteps => {
+                let values: Result<Vec<_>, _> = param
+                    .value()
+                    .as_slice()
+                    .iter()
+                    .map(|v| v.to_f32())
+                    .collect();
+                self.steps = Some(values?.try_into()?);
+                self.default_unit(param, Unit::Electronvolt);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn param(
+        mut self,
+        param: &impl ParamLike,
+    ) -> Result<Self, DissociationEnergyConversionError> {
+        if let Some(term) = param
+            .curie()
+            .as_ref()
+            .and_then(DissociationEnergyTerm::from_curie)
+        {
+            self.update(param, term)?;
+        }
+        Ok(self)
+    }
+
+    pub fn build(self) -> Result<DissociationEnergy, DissociationEnergyConversionError> {
+        let supplemental = self.supplementary_energy();
+        let main = self.main_energy()?;
+        match supplemental {
+            Some(supplemental) => Ok(DissociationEnergy::Combined {
+                primary: Box::new(main),
+                supplementary: Box::new(supplemental),
+            }),
+            None => Ok(main),
+        }
+    }
+
+    pub fn param_if(
+        &mut self,
+        param: &impl ParamLike,
+    ) -> Result<bool, DissociationEnergyConversionError> {
+        if let Some(term) = param
+            .curie()
+            .as_ref()
+            .and_then(DissociationEnergyTerm::from_curie)
+        {
+            self.update(param, term)?;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
+}
+
+pub struct DissociationEnergyBuildFilter<T: ParamLike, I: Iterator<Item=T>> {
+    state: Result<DissociationEnergyBuilderState, DissociationEnergyConversionError>,
+    iter: I
+}
+
+impl<T: ParamLike, I: Iterator<Item=T>> Iterator for DissociationEnergyBuildFilter<T, I> {
+    type Item = T;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        while let Some(item) = self.iter.next() {
+            match self.state.as_mut() {
+                Ok(state) => {
+                    match state.param_if(&item) {
+                        Ok(used) => {
+                            if !used {
+                                return Some(item);
+                            }
+                        },
+                        Err(err) => {
+                            self.state = Err(err);
+                            return Some(item)
+                        },
+                    }
+                },
+                Err(_) => {
+                    return Some(item)
+                },
+            }
+        }
+        None
+    }
+}
+
+impl<T: ParamLike, I: Iterator<Item=T>> DissociationEnergyBuildFilter<T, I> {
+    pub fn new(iter: I) -> Self {
+        Self {
+            state: Ok(DissociationEnergyBuilderState::default()),
+            iter
+        }
+    }
+
+    pub fn build(self) -> Result<DissociationEnergy, DissociationEnergyConversionError> {
+        self.state.and_then(|v| v.build())
+    }
+}
+
+
 
 #[cfg(test)]
 mod test {
-    use crate::params::{ControlledVocabulary, ParamCow, Param};
-
     use super::*;
 
     #[test]
@@ -241,112 +966,12 @@ mod test {
         assert!(!DissociationMethodTerm::ElectronTransferDissociation.is_collisional());
         assert!(DissociationMethodTerm::ElectronTransferDissociation.is_electronic());
 
-        assert_eq!(DissociationEnergyTerm::CollisionEnergy(30.0).to_string(), "CollisionEnergy(30.0)");
-
-        assert!(!DissociationEnergyTerm::CollisionEnergy(30.0).is_ramp_end());
-        assert!(!DissociationEnergyTerm::NormalizedCollisionEnergy(30.0).is_ramp_start());
-        assert!(*DissociationEnergyTerm::NormalizedCollisionEnergy(30.0).as_ref() == 30.0);
-
-        let mut energies = [
-            DissociationEnergyTerm::CollisionEnergy(10.0),
-            DissociationEnergyTerm::NormalizedCollisionEnergy(10.0),
-            DissociationEnergyTerm::CollisionEnergyRampStart(10.0),
-            DissociationEnergyTerm::CollisionEnergyRampEnd(10.0),
-            DissociationEnergyTerm::PercentCollisionEnergyRampStart(10.0),
-            DissociationEnergyTerm::PercentCollisionEnergyRampEnd(10.0),
-            DissociationEnergyTerm::SupplementalCollisionEnergy(10.0),
-            DissociationEnergyTerm::ElectronBeamEnergy(10.0),
-        ];
-        for e in energies.iter_mut() {
-            assert_eq!(e.energy(), 10.0);
-            assert_eq!(*e.energy_mut(), 10.0);
-            assert_eq!(*e.as_ref(), 10.0);
-        }
-    }
-
-    #[test]
-    fn test_meta() {
-        // #[term(cv=MS, accession=1000138, name="normalized collision energy", flags={0}, parents={["MS:1000510"]})]
-        // #[doc = "normalized collision energy - Instrument setting, expressed in percent, for adjusting collisional energies of ions in an effort to provide equivalent excitation of all ions."]
-        // NormalizedCollisionEnergy(f32),
-
         assert_eq!(
-            DissociationEnergyTerm::from_accession(1000138, 0.0),
-            Some(DissociationEnergyTerm::NormalizedCollisionEnergy(0.0))
+            DissociationEnergyTerm::CollisionEnergy.to_string(),
+            "CollisionEnergy"
         );
 
-        let mut param = DissociationEnergyTerm::NormalizedCollisionEnergy(30.0).to_param();
-        param.value = 30.0.into();
-        assert_eq!(
-            DissociationEnergyTerm::from_param(&param),
-            Some(DissociationEnergyTerm::NormalizedCollisionEnergy(30.0))
-        );
-
-        let term: DissociationEnergyTerm = param.clone().into();
-        assert_eq!(
-            term,
-            DissociationEnergyTerm::NormalizedCollisionEnergy(30.0)
-        );
-
-        let p: Param = DissociationEnergyTerm::NormalizedCollisionEnergy(30.0).into();
-        assert_eq!(
-            p,
-            param
-        );
-
-        let p: Param = (&DissociationEnergyTerm::NormalizedCollisionEnergy(30.0)).into();
-        assert_eq!(
-            p,
-            param
-        );
-
-        let p: ParamCow = DissociationEnergyTerm::NormalizedCollisionEnergy(30.0).into();
-        assert_eq!(
-            p,
-            param
-        );
-
-        let p: ParamCow = (&DissociationEnergyTerm::NormalizedCollisionEnergy(30.0)).into();
-        assert_eq!(
-            p,
-            param
-        );
-
-        param.value = 30.0.into();
-        let term: DissociationEnergyTerm = Param::from(param.clone()).into();
-        assert_eq!(
-            term,
-            DissociationEnergyTerm::NormalizedCollisionEnergy(30.0)
-        );
-
-        assert_eq!(
-            DissociationEnergyTerm::NormalizedCollisionEnergy(30.0).accession(),
-            1000138
-        );
-
-        assert_eq!(
-            DissociationEnergyTerm::NormalizedCollisionEnergy(30.0).parents(),
-            []
-        );
-
-        assert_eq!(
-            DissociationEnergyTerm::NormalizedCollisionEnergy(30.0).flags(),
-            0,
-        );
-
-        assert_eq!(
-            DissociationEnergyTerm::NormalizedCollisionEnergy(30.0).controlled_vocabulary(),
-            ControlledVocabulary::MS,
-        );
-
-        assert_eq!(
-            DissociationEnergyTerm::NormalizedCollisionEnergy(30.0).name(),
-            "normalized collision energy"
-        );
-
-        assert_eq!(
-            DissociationEnergyTerm::from_name("normalized collision energy"),
-            Some(DissociationEnergyTerm::NormalizedCollisionEnergy(Default::default()))
-        );
+        assert!(!DissociationEnergyTerm::CollisionEnergy.is_ramp_end());
+        assert!(!DissociationEnergyTerm::NormalizedCollisionEnergy.is_ramp_start());
     }
 }

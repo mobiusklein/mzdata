@@ -103,8 +103,10 @@ pub(crate) mod sealed {
     use crate::{io::traits::ReinterpretPeakTypesError, spectrum::{IsolationWindowState, bindata::to_bytes}};
 
     use super::*;
-    use mzdata_param::curie;
-    use thermorawfilereader::{
+    use mzdata_meta::DissociationEnergyTerm;
+use mzdata_param::curie;
+    use mzdata_spectrum::Activation;
+use thermorawfilereader::{
         schema::{AcquisitionT, DissociationMethod, Polarity, PrecursorT, SpectrumMode},
         ExtendedSpectrumData, FileDescription as ThermoFileDescription, IonizationMode,
         MassAnalyzer, OwnedSpectrumData, RawFileReader,
@@ -878,66 +880,56 @@ pub(crate) mod sealed {
             };
             *precursor.ion_mut().unwrap() = ion;
 
-            let activation = &mut precursor.activation;
+            let mut builder = Activation::builder();
             for vact in vprec.iter_activations() {
-                if vact.supplemental() {
-                    activation.add_param(
+                if let Err(e) = if vact.supplemental() {
+                    builder.param(
                         Param::builder()
                             .name("supplemental collision energy")
                             .curie(curie!(MS:1002680))
                             .value(vact.collision_energy())
                             .unit(Unit::Electronvolt)
                             .build(),
-                    );
+                    )
                 } else {
-                    activation.energy = vact.collision_energy() as f32;
+                    let mut p = DissociationEnergyTerm::CollisionEnergy.to_param_value(mzdata_param::ValueRef::Float(vact.collision_energy()));
+                    p.unit = Unit::Percent;
+                    builder.param(p)
+                } {
+                    log::error!("Failed to build a dissociation energy: {e}")
                 }
                 match vact.dissociation_method() {
                     DissociationMethod::CID => {
-                        activation.methods_mut().push(if vact.supplemental() {
-                            DissociationMethodTerm::SupplementalCollisionInducedDissociation
-                        } else {
-                            DissociationMethodTerm::CollisionInducedDissociation
-                        })
+                        builder.method(
+                            if vact.supplemental() {
+                                DissociationMethodTerm::SupplementalCollisionInducedDissociation
+                            } else {
+                                DissociationMethodTerm::CollisionInducedDissociation
+                            })
                     }
                     DissociationMethod::HCD => {
-                        activation.methods_mut().push(if vact.supplemental() {
+                        builder.method(if vact.supplemental() {
                             DissociationMethodTerm::SupplementalBeamTypeCollisionInducedDissociation
                         } else {
                             DissociationMethodTerm::BeamTypeCollisionInducedDissociation
                         });
                     }
                     DissociationMethod::ECD => {
-                        activation
-                            .methods_mut()
-                            .push(DissociationMethodTerm::ElectronCaptureDissociation);
+                        builder.method(DissociationMethodTerm::ElectronCaptureDissociation);
                     }
                     DissociationMethod::ETD => {
-                        activation
-                            .methods_mut()
-                            .push(DissociationMethodTerm::ElectronTransferDissociation);
+                        builder.method(DissociationMethodTerm::ElectronTransferDissociation);
                     }
                     DissociationMethod::ETHCD => {
-                        activation
-                            .methods_mut()
-                            .push(DissociationMethodTerm::ElectronTransferDissociation);
-                        activation.add_param(
-                            DissociationMethodTerm::SupplementalBeamTypeCollisionInducedDissociation
-                                .into(),
-                        );
+                        builder.method(DissociationMethodTerm::ElectronTransferDissociation);
+                        builder.method(DissociationMethodTerm::SupplementalBeamTypeCollisionInducedDissociation);
                     }
                     DissociationMethod::ETCID => {
-                        activation
-                            .methods_mut()
-                            .push(DissociationMethodTerm::ElectronTransferDissociation);
-                        activation
-                            .methods_mut()
-                            .push(DissociationMethodTerm::SupplementalCollisionInducedDissociation);
+                        builder.method(DissociationMethodTerm::ElectronTransferDissociation);
+                        builder.method(DissociationMethodTerm::SupplementalCollisionInducedDissociation);
                     }
                     DissociationMethod::NETD => {
-                        activation
-                            .methods_mut()
-                            .push(DissociationMethodTerm::NegativeElectronTransferDissociation);
+                        builder.method(DissociationMethodTerm::NegativeElectronTransferDissociation);
                     }
                     DissociationMethod::MPD => {
                         todo!("Need to define MPD")
@@ -946,31 +938,24 @@ pub(crate) mod sealed {
                         todo!("Need to define PTD")
                     }
                     DissociationMethod::ECCID => {
-                        activation
-                            .methods_mut()
-                            .push(DissociationMethodTerm::ElectronCaptureDissociation);
-                        activation.add_param(
-                            DissociationMethodTerm::SupplementalCollisionInducedDissociation.into(),
-                        );
+                        builder.method(DissociationMethodTerm::ElectronCaptureDissociation);
+                        builder.method(DissociationMethodTerm::SupplementalCollisionInducedDissociation,);
                     }
                     DissociationMethod::ECHCD => {
-                        activation
-                            .methods_mut()
-                            .push(DissociationMethodTerm::ElectronCaptureDissociation);
-                        activation.add_param(
-                            DissociationMethodTerm::SupplementalBeamTypeCollisionInducedDissociation
-                                .into(),
-                        )
+                        builder.method(DissociationMethodTerm::ElectronCaptureDissociation);
+                        builder.method(DissociationMethodTerm::SupplementalBeamTypeCollisionInducedDissociation)
                     }
                     _ => {
                         warn!("No activation translation found for {:?}", vact);
-                        activation
-                            .methods_mut()
-                            .push(DissociationMethodTerm::CollisionInducedDissociation);
+                        builder.method(DissociationMethodTerm::CollisionInducedDissociation);
                     }
                 }
             }
 
+            match builder.build() {
+                Ok(v) => { precursor.activation = v; }
+                Err(e) => log::error!("Failed to build precursor activation: {e}")
+            }
             let iso_window = &mut precursor.isolation_window;
             if let Some(vwin) = vprec.isolation_window() {
                 iso_window.lower_bound = vwin.lower() as f32;

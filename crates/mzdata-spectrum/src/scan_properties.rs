@@ -11,7 +11,7 @@ use crate::params::{
     AccessionIntCode, CURIE, ControlledVocabulary, Param, ParamDescribed, ParamLike, ParamValue,
     Unit,
 };
-use mzdata_meta::DissociationMethodTerm;
+use mzdata_meta::{DissociationEnergy, DissociationEnergyBuilderState, DissociationEnergyConversionError, DissociationMethodTerm};
 use mzdata_param::{
     ParamList, ValueRef, curie, find_param_method, impl_param_described,
     impl_param_described_deferred,
@@ -658,42 +658,132 @@ impl IonProperties for SelectedIon {
 
 impl IonMobilityMeasure for SelectedIon {}
 
+/// A stateful builder for [`Activation`]
+#[derive(Debug, Default)]
+pub struct ActivationBuilder {
+    /// The dissociation methods used
+    methods: Vec<DissociationMethodTerm>,
+    /// The energy used to dissociate the precursor(s). This will eventually cease to be a raw `f32`.
+    energy: DissociationEnergyBuilderState,
+    /// Any additional [`Param`] describing the activation process
+    params: ParamList,
+}
+
+impl ActivationBuilder {
+    /// Consume a [`Param`] and update internal state, routing it to one of the relevant accumulators
+    pub fn param<T: ParamLike + Into<Param>>(&mut self, p: T) -> Result<(), DissociationEnergyConversionError> {
+        if let Some(t) = p.curie().as_ref().and_then(DissociationMethodTerm::from_curie) {
+            self.methods.push(t);
+        } else {
+            if !self.energy.param_if(&p)? {
+                self.params.push(p.into());
+            }
+        }
+        Ok(())
+    }
+
+    /// Add a [`DissociationMethodTerm`] term directly without converting from a [`Param`].
+    pub fn method(&mut self, method: DissociationMethodTerm) {
+        self.methods.push(method)
+    }
+
+    /// Consume the builder to create [`Activation`].
+    ///
+    /// If no dissociation energy is provided, a default value will be used.
+    pub fn build(self) -> Result<Activation, DissociationEnergyConversionError> {
+        let mut this = Activation::default();
+        this.methods = self.methods;
+        this.params = self.params;
+        this.energy = self.energy.build().or_else(|e| {
+            match e {
+                DissociationEnergyConversionError::NotEnergy(_) => {
+                    log::warn!("No dissociation energy provided for activation. Producing default.");
+                    Ok(DissociationEnergy::Energy { energy: 0.0, unit: Unit::Electronvolt })
+                },
+                _ => Err(e)
+            }
+        })?;
+        Ok(this)
+    }
+}
+
+
 #[derive(Debug, Default, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 /// Describes the activation method used to dissociate the precursor ion
 pub struct Activation {
-    _methods: Vec<DissociationMethodTerm>,
+    /// The dissociation methods used
+    methods: Vec<DissociationMethodTerm>,
     /// The energy used to dissociate the precursor(s). This will eventually cease to be a raw `f32`.
-    pub energy: f32,
+    energy: DissociationEnergy,
     /// Any additional [`Param`] describing the activation process
-    pub params: ParamList,
+    params: ParamList,
 }
 
 impl Activation {
+    pub fn new(methods: Vec<DissociationMethodTerm>, energy: DissociationEnergy, params: ParamList) -> Self {
+        Self { methods, energy, params }
+    }
+
+    /// Create a new [`ActivationBuilder`] to incrementally construct an [`Activation`]
+    /// instance.
+    pub fn builder() -> ActivationBuilder {
+        ActivationBuilder::default()
+    }
+
     /// Get a reference to the first activation method, if it exists
     pub fn method(&self) -> Option<&DissociationMethodTerm> {
-        self._methods.first()
+        self.methods.first()
+    }
+
+    /// The scalar energy used to dissociate the precursor(s), or an abstraction there-of.
+    ///
+    /// This is a compatibility method. See [`Self::dissociation_energy`] for the complete description
+    pub fn energy(&self) -> f32 {
+        self.energy.energy()
+    }
+
+    /// The dissociation energy's unit
+    pub fn unit(&self) -> Unit {
+        self.energy.unit()
+    }
+
+    /// The complete dissociation energy
+    pub fn dissociation_energy(&self) -> &DissociationEnergy {
+        &self.energy
+    }
+
+    /// Set the [`DissociationEnergy`] to
+    pub fn set_energy(&mut self, value: impl Into<DissociationEnergy>) {
+        self.energy = value.into();
     }
 
     /// Get a mutable reference to the first activation method, if it exists
     pub fn method_mut(&mut self) -> Option<&mut DissociationMethodTerm> {
-        self._methods.first_mut()
+        self.methods.first_mut()
     }
 
     /// Get a slice over all of the activation methods used.
     pub fn methods(&self) -> &[DissociationMethodTerm] {
-        &self._methods
+        &self.methods
     }
 
     /// Get a mutable reference to a [`Vec`] of activation methods, which may be useful
     /// for adding or removing methods.
     pub fn methods_mut(&mut self) -> &mut Vec<DissociationMethodTerm> {
-        &mut self._methods
+        &mut self.methods
+    }
+
+    /// Get the first supplemental method, if one exists
+    pub fn supplemental_method(&self) -> Option<&DissociationMethodTerm> {
+        self.methods.iter().find(|t| {
+            t.is_supplemental()
+        })
     }
 
     /// Check if multiple dissociation methods were used
     pub fn is_combined(&self) -> bool {
-        self._methods.len() > 1
+        self.methods.len() > 1
     }
 
     /// Check if a [`ParamLike`] type references an activation method
@@ -709,25 +799,6 @@ impl Activation {
     /// if it refers to a dissociation method.
     pub fn accession_to_activation(accession: AccessionIntCode) -> bool {
         DissociationMethodTerm::from_accession(accession).is_some()
-    }
-
-    pub fn _extract_methods_from_params(&mut self) {
-        let mut methods = Vec::with_capacity(1);
-        let mut rest = Vec::with_capacity(self.params.len());
-        for p in self.params.drain(..) {
-            if Self::is_param_activation(&p) {
-                methods.push(p.into())
-            } else {
-                rest.push(p)
-            }
-        }
-        self.params = rest;
-        self._methods = methods;
-    }
-
-    /// The energy used to dissociate the precursor(s)
-    pub fn energy(&self) -> f32 {
-        self.energy
     }
 }
 

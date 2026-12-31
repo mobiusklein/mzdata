@@ -1663,12 +1663,9 @@ where
             self.handle.write_param(&meth_param)?;
         }
         self.handle.write_param_list(act.params().iter())?;
-        self.handle.write_param(
-            &self
-                .ms_cv
-                .param_val("MS:1000045", "collision energy", act.energy)
-                .with_unit("UO:0000266", "electronvolt"),
-        )?;
+        for param in act.dissociation_energy().to_params() {
+            self.handle.write_param(&param)?;
+        }
         end_event!(self, tag);
         Ok(())
     }

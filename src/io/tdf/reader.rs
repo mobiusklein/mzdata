@@ -1763,14 +1763,14 @@ fn index_to_precursor(
         let mut act = Activation::default();
         let mut isolation = IsolationWindow::default();
         if let Some(pasef) = index_entry.pasef_msms() {
-            act.energy = pasef.collision_energy as f32;
+            act.set_energy(pasef.collision_energy as f32);
             act.methods_mut().push(CollisionInducedDissociation);
 
             let iso_width = pasef.isolation_width / 2.0;
             isolation = IsolationWindow::around(pasef.isolation_mz as f32, iso_width as f32);
             *isolation.unit_mut() = Unit::MZ;
         } else if let Some(pasef) = index_entry.dia_window() {
-            act.energy = pasef.collision_energy;
+            act.set_energy(pasef.collision_energy);
             act.methods_mut().push(CollisionInducedDissociation);
 
             let iso_width = pasef.isolation_width / 2.0;
@@ -1798,7 +1798,7 @@ fn index_to_precursor(
         let p = inverse_reduce_ion_mobility_param(im);
         ion.add_param(p);
         let mut act = Activation::default();
-        act.energy = dia_window.collision_energy;
+        act.set_energy(dia_window.collision_energy);
         act.methods_mut().push(CollisionInducedDissociation);
 
         let iso_width = dia_window.isolation_width / 2.0;
@@ -1826,7 +1826,7 @@ fn index_to_precursor(
         ion.add_param(p);
 
         let mut act = Activation::default();
-        act.energy = prm_info.collision_energy as f32;
+        act.set_energy(prm_info.collision_energy as f32);
         act.methods_mut().push(CollisionInducedDissociation);
 
         let iso_width = prm_info.isolation_width / 2.0;

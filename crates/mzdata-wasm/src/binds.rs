@@ -413,7 +413,7 @@ impl WebActivation {
 
     #[wasm_bindgen(getter)]
     pub fn energy(&self) -> f32 {
-        self.0.energy
+        self.0.energy()
     }
 
     pub fn methods(&self) -> Vec<WebParam> {
@@ -425,7 +425,7 @@ impl WebActivation {
     }
 
     pub fn params(&self) -> Vec<WebParam> {
-        self.0.params.iter().cloned().map(|p| WebParam(p)).collect()
+        self.0.params().iter().cloned().map(|p| WebParam(p)).collect()
     }
 
     #[wasm_bindgen(js_name = "toJSON")]

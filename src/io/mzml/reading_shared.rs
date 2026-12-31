@@ -6,7 +6,7 @@ use std::{io, mem};
 use jiff::Timestamp;
 use log::warn;
 use mzdata_bindata::BinaryDataArrayType;
-use mzdata_meta::{FileMetadataConfig, MassSpectrometryRun};
+use mzdata_meta::{DissociationEnergyConversionError, FileMetadataConfig, MassSpectrometryRun};
 use mzdata_param::ParamValueParseError;
 use quick_xml::events::{BytesEnd, BytesStart, BytesText};
 use quick_xml::Error as XMLError;
@@ -187,6 +187,8 @@ pub enum MzMLParserError {
         value: String,
         expected_type: String,
     },
+    #[error("Failed to convert dissociation energy term: {0}")]
+    DissociationEnergyError(#[source] #[from] DissociationEnergyConversionError),
     #[error("Attempting to resolve reference {missing_key} in {collection_name} from state {state} failed")]
     MissingReferenceError {
         state: MzMLParserState,

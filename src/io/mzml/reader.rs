@@ -11,7 +11,7 @@ use encoding_rs::mem::decode_latin1;
 use log::{debug, trace, warn};
 
 use mzdata_param::curie;
-use mzdata_spectrum::IsolationWindowBuilder;
+use mzdata_spectrum::{ActivationBuilder, IsolationWindowBuilder};
 use mzpeaks::{CentroidLike, CentroidPeak, DeconvolutedPeak};
 use quick_xml::{
     escape::escape,
@@ -28,7 +28,7 @@ use crate::{
         Generic3DIonMobilityFrameSource, IntoIonMobilityFrameSource,
     },
     meta::{
-        DataProcessing, DissociationEnergyTerm, FileDescription, InstrumentConfiguration,
+        DataProcessing, FileDescription, InstrumentConfiguration,
         MSDataFileMetadata, MassSpectrometryRun, Sample, ScanSettings, Software,
     },
     params::{Param, ParamList, Unit},
@@ -373,15 +373,34 @@ pub trait SpectrumBuilding<'a, C: CentroidLike, D: DeconvolutedCentroidLike, S: 
     fn fill_selected_ion(&mut self, param: Param) -> Result<(), MzMLParserError> {
         match param.name.as_ref() {
             "selected ion m/z" => {
-                self.selected_ion_mut().mz = param.to_f64().map_err(|e| MzMLParserError::from_param_value_parse(e, MzMLParserState::SelectedIon, param.name(), param.value.to_string()))?;
+                self.selected_ion_mut().mz = param.to_f64().map_err(|e| {
+                    MzMLParserError::from_param_value_parse(
+                        e,
+                        MzMLParserState::SelectedIon,
+                        param.name(),
+                        param.value.to_string(),
+                    )
+                })?;
             }
             "peak intensity" => {
-                self.selected_ion_mut().intensity =
-                    param.to_f32().map_err(|e| MzMLParserError::from_param_value_parse(e, MzMLParserState::SelectedIon, param.name(), param.value.to_string()))?;
+                self.selected_ion_mut().intensity = param.to_f32().map_err(|e| {
+                    MzMLParserError::from_param_value_parse(
+                        e,
+                        MzMLParserState::SelectedIon,
+                        param.name(),
+                        param.value.to_string(),
+                    )
+                })?;
             }
             "charge state" => {
-                self.selected_ion_mut().charge =
-                    Some(param.to_i32().map_err(|e| MzMLParserError::from_param_value_parse(e, MzMLParserState::SelectedIon, param.name(), param.value.to_string()))?);
+                self.selected_ion_mut().charge = Some(param.to_i32().map_err(|e| {
+                    MzMLParserError::from_param_value_parse(
+                        e,
+                        MzMLParserState::SelectedIon,
+                        param.name(),
+                        param.value.to_string(),
+                    )
+                })?);
             }
             &_ => {
                 self.selected_ion_mut().add_param(param);
@@ -412,61 +431,53 @@ pub trait SpectrumBuilding<'a, C: CentroidLike, D: DeconvolutedCentroidLike, S: 
             // isolation window lower offset
             Some(curie!(MS:1000828)) => {
                 window
-                    .lower_offset(
-                        param.to_f32().map_err(|e| {
+                    .lower_offset(param.to_f32().map_err(|e| {
                         MzMLParserError::from_param_value_parse(
                             e,
                             MzMLParserState::IsolationWindow,
                             "isolation window lower limit",
                             param.value.to_string(),
                         )
-                    })?,
-                    )
+                    })?)
                     .unit(param.unit());
             }
             // isolation window upper offset
             Some(curie!(MS:1000829)) => {
                 window
-                    .upper_offset(
-                        param.to_f32().map_err(|e| {
+                    .upper_offset(param.to_f32().map_err(|e| {
                         MzMLParserError::from_param_value_parse(
                             e,
                             MzMLParserState::IsolationWindow,
                             "isolation window upper limit",
                             param.value.to_string(),
                         )
-                    })?,
-                    )
+                    })?)
                     .unit(param.unit());
             }
             // deprecated lower limit
             Some(curie!(MS:1000794)) => {
                 window
-                    .lower_limit(
-                        param.to_f32().map_err(|e| {
+                    .lower_limit(param.to_f32().map_err(|e| {
                         MzMLParserError::from_param_value_parse(
                             e,
                             MzMLParserState::IsolationWindow,
                             "isolation window limit",
                             param.value.to_string(),
                         )
-                    })?,
-                    )
+                    })?)
                     .unit(param.unit());
             }
             // deprecated upper limit
             Some(curie!(MS:1000793)) => {
                 window
-                    .upper_limit(
-                        param.to_f32().map_err(|e| {
+                    .upper_limit(param.to_f32().map_err(|e| {
                         MzMLParserError::from_param_value_parse(
                             e,
                             MzMLParserState::IsolationWindow,
                             "isolation window limit",
                             param.value.to_string(),
                         )
-                    })?,
-                    )
+                    })?)
                     .unit(param.unit());
             }
             // no isolation, MSe/all ions fragmentation
@@ -478,40 +489,34 @@ pub trait SpectrumBuilding<'a, C: CentroidLike, D: DeconvolutedCentroidLike, S: 
             }
             _ => match param.name() {
                 "isolation window target m/z" => {
-                    window.target(
-                        param.to_f32().map_err(|e| {
+                    window.target(param.to_f32().map_err(|e| {
                         MzMLParserError::from_param_value_parse(
                             e,
                             MzMLParserState::IsolationWindow,
                             "isolation window target",
                             param.value.to_string(),
                         )
-                    })?,
-                    );
+                    })?);
                 }
                 "isolation window lower offset" => {
-                    window.lower_offset(
-                        param.to_f32().map_err(|e| {
+                    window.lower_offset(param.to_f32().map_err(|e| {
                         MzMLParserError::from_param_value_parse(
                             e,
                             MzMLParserState::IsolationWindow,
                             "isolation window limit",
                             param.value.to_string(),
                         )
-                    })?,
-                    );
+                    })?);
                 }
                 "isolation window upper offset" => {
-                    window.upper_offset(
-                        param.to_f32().map_err(|e| {
+                    window.upper_offset(param.to_f32().map_err(|e| {
                         MzMLParserError::from_param_value_parse(
                             e,
                             MzMLParserState::IsolationWindow,
                             "isolation window limit",
                             param.value.to_string(),
                         )
-                    })?,
-                    );
+                    })?);
                 }
                 _ => {
                     window.param(param);
@@ -608,6 +613,7 @@ pub struct MzMLSpectrumBuilder<
     pub run_level_data_processing: Option<Box<str>>,
     pub spectrum_data_processing_ref: Option<Box<str>>,
     pub reference_param_groups: Option<&'a HashMap<String, Vec<Param>>>,
+    activation_builder: ActivationBuilder,
     entry_type: EntryType,
     centroid_type: PhantomData<C>,
     deconvoluted_type: PhantomData<D>,
@@ -636,6 +642,7 @@ impl<C: CentroidLike, D: DeconvolutedCentroidLike> Default for MzMLSpectrumBuild
             entry_type: Default::default(),
             centroid_type: PhantomData,
             deconvoluted_type: PhantomData,
+            activation_builder: Default::default(),
         }
     }
 }
@@ -948,31 +955,7 @@ impl<
                 self.fill_selected_ion(param)?;
             }
             MzMLParserState::Activation => {
-                if Activation::is_param_activation(&param)
-                    && self.precursor_mut().activation.method().is_none()
-                {
-                    self.precursor_mut()
-                        .activation
-                        .methods_mut()
-                        .push(param.into());
-                } else {
-                    match param.name.as_ref() {
-                        "collision energy" | "activation energy" => {
-                            self.precursor_mut().activation.energy =
-                                param.to_f32().map_err(|e| {
-                                    MzMLParserError::from_param_value_parse(
-                                        e,
-                                        state,
-                                        "energy",
-                                        param.value.to_string(),
-                                    )
-                                })?;
-                        }
-                        &_ => {
-                            self.precursor_mut().activation.add_param(param);
-                        }
-                    }
-                }
+                self.activation_builder.param(param)?;
             }
             MzMLParserState::BinaryDataArrayList => {}
             MzMLParserState::BinaryDataArray => {
@@ -1368,37 +1351,7 @@ impl<C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFro
                             self.fill_selected_ion(param.into())?;
                         }
                         MzMLParserState::Activation => {
-                            if Activation::is_param_activation(&param) {
-                                self.precursor_mut()
-                                    .activation
-                                    .methods_mut()
-                                    .push(param.into());
-                            } else {
-                                let dissociation_energy = param.curie().and_then(|c| {
-                                        DissociationEnergyTerm::from_curie(&c, param.value().to_f32().unwrap_or_else(|e| {
-                                            warn!("Failed to convert dissociation energy: {e} for {} for {}", param.name(), self.warning_context());
-                                            0.0
-                                        }))
-                                    });
-                                match dissociation_energy {
-                                    Some(t) => {
-                                        if t.is_supplemental() {
-                                            self.precursor_mut().activation.add_param(param.into())
-                                        } else {
-                                            if self.precursor_mut().activation.energy != 0.0 {
-                                                warn!(
-                                                        "Multiple dissociation energies detected. Saw {t} after already setting dissociation energy for {}",
-                                                        self.warning_context()
-                                                    );
-                                            }
-                                            self.precursor_mut().activation.energy = t.energy();
-                                        }
-                                    }
-                                    None => {
-                                        self.precursor_mut().activation.add_param(param.into());
-                                    }
-                                }
-                            }
+                            self.activation_builder.param(param)?;
                         }
                         MzMLParserState::BinaryDataArrayList => {}
                         MzMLParserState::BinaryDataArray => {
@@ -1442,7 +1395,13 @@ impl<C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFro
                 MzMLParserState::ProductList => return Ok(MzMLParserState::Spectrum),
                 MzMLParserState::SelectedIonList => return Ok(MzMLParserState::Precursor),
                 MzMLParserState::SelectedIon => return Ok(MzMLParserState::SelectedIonList),
-                MzMLParserState::Activation => return Ok(MzMLParserState::Precursor),
+                MzMLParserState::Activation => {
+                    let mut tmp = Default::default();
+                    mem::swap(&mut self.activation_builder, &mut tmp);
+                    let activation = tmp.build()?;
+                    self.precursor_mut().activation = activation;
+                    return Ok(MzMLParserState::Precursor)
+                },
                 MzMLParserState::BinaryDataArrayList => {
                     return Ok(MzMLParserState::Spectrum);
                 }
@@ -2655,7 +2614,8 @@ impl<C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFro
         } else {
             self.seek(SeekFrom::Start(0)).unwrap();
             if self.spectrum_index.is_empty() && !self.spectrum_index.init {
-                self.build_index().expect("Failed to build index from stream")
+                self.build_index()
+                    .expect("Failed to build index from stream")
             } else {
                 trace!("Index already constructed, skipping full scan");
                 self.spectrum_index.len() as u64
@@ -3598,7 +3558,9 @@ mod test {
             0,
             Unit::Millisecond,
         );
-        builder.fill_param_into(param.into(), MzMLParserState::Scan).unwrap();
+        builder
+            .fill_param_into(param.into(), MzMLParserState::Scan)
+            .unwrap();
         assert_eq!(
             builder.acquisition.first_scan().unwrap().injection_time,
             50.0
@@ -3610,11 +3572,15 @@ mod test {
             0,
             Unit::Minute,
         );
-        builder.fill_param_into(param.into(), MzMLParserState::Scan).unwrap();
+        builder
+            .fill_param_into(param.into(), MzMLParserState::Scan)
+            .unwrap();
         assert_eq!(builder.acquisition.first_scan().unwrap().start_time, 50.0);
 
         let param = ScanCombination::NoCombination.to_param();
-        builder.fill_param_into(param, MzMLParserState::ScanList).unwrap();
+        builder
+            .fill_param_into(param, MzMLParserState::ScanList)
+            .unwrap();
         assert_eq!(
             builder.acquisition.combination,
             ScanCombination::NoCombination
@@ -3628,7 +3594,9 @@ mod test {
             1000827,
             Unit::MZ,
         );
-        builder.fill_param_into(param.into(), MzMLParserState::IsolationWindow).unwrap();
+        builder
+            .fill_param_into(param.into(), MzMLParserState::IsolationWindow)
+            .unwrap();
         assert_eq!(builder.isolation_window_mut().target, 50.0);
         assert_eq!(builder.isolation_window_mut().unit(), Unit::MZ);
 
@@ -3639,7 +3607,9 @@ mod test {
             1000794,
             Unit::MZ,
         );
-        builder.fill_param_into(param.into(), MzMLParserState::IsolationWindow).unwrap();
+        builder
+            .fill_param_into(param.into(), MzMLParserState::IsolationWindow)
+            .unwrap();
         assert_eq!(builder.isolation_window_mut().lower_bound, 48.0);
         let param = ControlledVocabulary::MS.const_param(
             "isolation window upper limit",
@@ -3647,7 +3617,9 @@ mod test {
             1000793,
             Unit::MZ,
         );
-        builder.fill_param_into(param.into(), MzMLParserState::IsolationWindow).unwrap();
+        builder
+            .fill_param_into(param.into(), MzMLParserState::IsolationWindow)
+            .unwrap();
         assert_eq!(builder.isolation_window_mut().upper_bound, 52.0);
     }
 }

@@ -170,6 +170,14 @@ impl ParamBuilder {
         self
     }
 
+    /// A wrapper around [`Self::curie`]  that works with `Option<CURIE>`
+    pub fn curie_opt(self, curie: Option<CURIE>) -> Self {
+        match curie {
+            Some(c) => self.curie(c),
+            None => self
+        }
+    }
+
     /// Set the parameter's unit of measure.
     pub fn unit(mut self, unit: Unit) -> Self {
         self.unit = unit;

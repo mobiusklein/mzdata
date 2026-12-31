@@ -146,8 +146,7 @@ pub(crate) mod curie_;
 
 pub use curie_::{
     AccessionCodeParseError, AccessionIntCode, CURIE, CURIEParsingError, ControlledVocabulary,
-    ControlledVocabularyResolutionError, curie_to_num,
-    ControlledVocabularyReference,
+    ControlledVocabularyReference, ControlledVocabularyResolutionError, curie_to_num,
 };
 
 #[cfg(feature = "cv")]
@@ -252,12 +251,35 @@ pub trait ParamLike {
             (Some(_), None) | (None, Some(_)) => {
                 log::error!(
                     "ParamLike::curie: Inconsistent state CV {:?} and accession {:?}",
-                    self.controlled_vocabulary(), self.accession()
+                    self.controlled_vocabulary(),
+                    self.accession()
                 );
                 None
-            },
+            }
             (None, None) => None,
         }
+    }
+}
+
+impl<'a, T: ParamLike> ParamLike for &'a T {
+    fn name(&self) -> &str {
+        (*self).name()
+    }
+
+    fn value(&self) -> ValueRef<'_> {
+        (*self).value()
+    }
+
+    fn accession(&self) -> Option<AccessionIntCode> {
+        (*self).accession()
+    }
+
+    fn controlled_vocabulary(&self) -> Option<ControlledVocabulary> {
+        (*self).controlled_vocabulary()
+    }
+
+    fn unit(&self) -> Unit {
+        (*self).unit()
     }
 }
 
@@ -358,7 +380,6 @@ impl ParamDescribedRead for &[Param] {
     }
 }
 
-
 /// A type that has a [`ParamList`] that uses [`Param`] instances to describe an entity
 /// with key-value pairs.
 ///
@@ -441,7 +462,6 @@ impl ParamDescribed for ParamList {
         self
     }
 }
-
 
 /// Implement the [`ParamDescribed`] trait for type `$t`, referencing a `params` member
 /// of type `Vec<`[`Param`]`>`.
@@ -628,6 +648,12 @@ mod test {
         assert_eq!(val.to_buffer().unwrap(), x.as_bytes());
         assert_eq!(val_ref.to_buffer().unwrap(), x.as_bytes());
         assert_eq!(val_ref.to_buffer().unwrap(), val.to_buffer().unwrap());
+
+        let x = Value::from("1,5,9");
+        assert_eq!(x.as_slice(), ["1,5,9"]);
+        let r = x.as_vec_of::<i32>();
+        assert!(r.is_ok());
+        assert_eq!(r.unwrap(), [1,5,9]);
     }
 
     #[cfg(feature = "static_data")]
@@ -637,9 +663,7 @@ mod test {
         let term = cv.get_by_name("ms level").unwrap();
         assert_eq!(term.name.as_ref(), "ms level");
         let parents_of = CVTraversal::parents_of(cv, term.curie()).unwrap();
-        let parent = cv
-            .get_by_index(&parents_of.iter().next().unwrap())
-            .unwrap();
+        let parent = cv.get_by_index(&parents_of.iter().next().unwrap()).unwrap();
         assert_eq!(parent.name.as_ref(), "spectrum attribute");
     }
 }
