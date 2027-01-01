@@ -1773,7 +1773,7 @@ fn build_index_impl<R: SeekRead>(
     Ok(offset)
 }
 
-/// Write each `<cvParam .../>` of an mzML file as `<cvParam ...></cvParam>`, and so on
+/// Give every self-closing element an end tag of its own. Each has to be on a line of its own.
 #[cfg(test)]
 pub(crate) fn with_end_tags(text: &str) -> String {
     text.lines()

@@ -23,7 +23,7 @@ use crate::{
         Generic3DIonMobilityFrameSource, OffsetIndex, mzml::{
             ArrayTypesCollector, CVParamParse, EntryType, FileMetadataBuilder, IncrementingIdMap,
             MzMLParserError, MzMLParserState, MzMLSAX, MzMLSpectrumBuilder, ParserResult,
-            SpectrumBuilding,
+            SpectrumBuilding, is_empty_element,
         }, traits::{ArrayTypeDiscovery, ReinterpretPeakTypesError}, utils::DetailLevel,
     }, params::{ControlledVocabulary, Param, ParamValue}, prelude::*, spectrum::{
         Chromatogram, IsolationWindow, Precursor, ScanWindow, SelectedIon, bindata::{ArrayType, BinaryCompressionType, BuildFromArrayMap}, spectrum_types::MultiLayerSpectrum,
@@ -686,7 +686,7 @@ impl<
         };
         loop {
             match reader.read_event_into(&mut self.buffer) {
-                Ok(Event::Start(ref e)) => {
+                Ok(Event::Start(ref e)) if !is_empty_element(e) => {
                     match accumulator.start_element(e, self.state) {
                         Ok(state) => {
                             self.state = state;
@@ -729,7 +729,7 @@ impl<
                         }
                     };
                 }
-                Ok(Event::Empty(ref e)) => {
+                Ok(Event::Empty(ref e) | Event::Start(ref e)) => {
                     match accumulator.empty_element(
                         e,
                         self.state,
@@ -869,7 +869,7 @@ impl<
 
         loop {
             match reader.read_event_into(&mut self.buffer) {
-                Ok(Event::Start(ref e)) => {
+                Ok(Event::Start(ref e)) if !is_empty_element(e) => {
                     if log::log_enabled!(log::Level::Trace) {
                         log::trace!(
                             "Starting mzML element: {}",
@@ -909,7 +909,7 @@ impl<
                         Err(message) => err_state!(message),
                     };
                 }
-                Ok(Event::Empty(ref e)) => {
+                Ok(Event::Empty(ref e) | Event::Start(ref e)) => {
                     match accumulator.empty_element(
                         e,
                         self.state,
@@ -1256,10 +1256,10 @@ impl<
         let mut state = self.state;
         loop {
             match reader.read_event_into(&mut self.buffer) {
-                Ok(Event::Start(ref e)) => {
+                Ok(Event::Start(ref e)) if !is_empty_element(e) => {
                     state = accumulator.start_element(e, state)?;
                 }
-                Ok(Event::Empty(ref e)) => {
+                Ok(Event::Empty(ref e) | Event::Start(ref e)) => {
                     accumulator.empty_element(e, state, reader.buffer_position() as usize)?;
                 }
                 Ok(Event::End(ref e)) => {
