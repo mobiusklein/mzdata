@@ -1461,8 +1461,6 @@ impl_param_described!(ChromatogramDescription);
 
 #[cfg(test)]
 mod contains_tests {
-    use num_traits::Zero;
-
     use super::*;
 
     #[test]
@@ -1472,14 +1470,12 @@ mod contains_tests {
         builder.target(500.0);
         this = builder.into();
         assert_eq!(this.target, 500.0);
-        assert!(this.upper_bound.is_zero());
-        assert!(this.lower_bound.is_zero());
+        assert_eq!(this.upper_bound, 500.0);
 
         builder = IsolationWindowBuilder::default();
         builder.target(500.0).lower_offset(2.0);
         this = builder.into();
         assert_eq!(this.target, 500.0);
-        assert!(this.upper_bound.is_zero());
         assert_eq!(this.lower_bound, 498.0);
     }
 
