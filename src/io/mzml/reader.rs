@@ -9,9 +9,7 @@ use mzdata_param::curie;
 use mzdata_spectrum::{ActivationBuilder, IsolationWindowBuilder};
 use mzpeaks::{CentroidLike, CentroidPeak, DeconvolutedPeak};
 use quick_xml::{
-    escape::escape,
-    events::{BytesEnd, BytesStart, BytesText, Event},
-    Error as XMLError, Reader, XmlVersion,
+    Error as XMLError, Reader, XmlVersion, errors::IllFormedError, escape::escape, events::{BytesEnd, BytesStart, BytesText, Event},
 };
 use thiserror::Error;
 
@@ -1782,7 +1780,7 @@ impl<
                     break;
                 }
                 Err(err) => match &err {
-                    XMLError::IllFormed(quick_xml::errors::IllFormedError::MismatchedEndTag {
+                    XMLError::IllFormed(IllFormedError::MismatchedEndTag {
                         expected,
                         found: _found,
                     }) => {
@@ -1935,10 +1933,11 @@ impl<
                     break;
                 }
                 Err(err) => match &err {
-                    XMLError::IllFormed(quick_xml::errors::IllFormedError::MismatchedEndTag {
+                    XMLError::IllFormed(IllFormedError::MismatchedEndTag {
                         expected,
                         found: _found,
                     }) => {
+                        log::trace!("Expected {expected}, found {_found}");
                         if expected.is_empty() && self.state == MzMLParserState::Resume {
                             continue;
                         } else {
@@ -1950,7 +1949,17 @@ impl<
                             log::trace!("Expected element {expected}, found {_found}");
                         }
                     }
+                    XMLError::IllFormed(IllFormedError::UnmatchedEndTag(tag)) if (tag == "chromatogramList" || tag == "spectrumList") => {
+                        // log::error!("list tag found in state {0}", self.state);
+                        self.state = MzMLParserState::ParserError;
+                        if tag.starts_with("chrom") {
+                            self.error = Some(Box::new(MzMLParserError::SectionOver("chromatogram")))
+                        } else {
+                            self.error = Some(Box::new(MzMLParserError::SectionOver("spectrum")))
+                        }
+                    }
                     e => {
+                        log::trace!("Error {e} {e:?}");
                         self.error = Some(Box::new(MzMLParserError::IncompleteElementError(
                             e.to_string(),
                             self.state,
@@ -2262,7 +2271,7 @@ impl<
                 }
                 Ok(_) => {}
                 Err(ref err) => match err {
-                    XMLError::IllFormed(quick_xml::errors::IllFormedError::MismatchedEndTag {
+                    XMLError::IllFormed(IllFormedError::MismatchedEndTag {
                         expected,
                         found: _found,
                     }) => {
@@ -3095,12 +3104,23 @@ mod test {
         let path = path::Path::new("./test/data/small.mzML");
         let mut reader = MzMLReaderType::<_, CentroidPeak, DeconvolutedPeak>::open_path(path)?;
         let mut counter = 0;
+        // use an externally managed iterator, not the reader's own iterator trait
         for scan in reader.iter().start_from_index(30).expect("Seek failed") {
             counter += 1;
             assert!(scan.index() >= 30);
         }
         let n = reader.len();
         assert_eq!(n, counter + 30);
+
+        // now exhaust the reader
+        reader.reset();
+        let mut i = 0;
+        while let Some(_) = reader.next() { i += 1 }
+        // jump the reader back to the beginning and re-traverse it.
+        let reread_count = reader.start_from_index(0)?.count();
+
+        assert_eq!(n, i);
+        assert_eq!(n, reread_count);
         Ok(())
     }
 
