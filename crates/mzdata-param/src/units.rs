@@ -126,6 +126,10 @@ units![
     Liter, "UO:0000099", b"UO:0000099", "liter", b"liter", UO, 99;
     Milliliter, "UO:0000098", b"UO:0000098", "milliliter", b"milliliter", UO, 98;
     Microliter, "UO:0000101", b"UO:0000101", "microliter", b"microliter", UO, 101;
+    Kilovolt, "UO:0000248", b"UO:0000248", "kilovolt", b"kilovolt", UO, 248;
+    Ampere, "UO:0000011", b"UO:0000011", "ampere", b"ampere", UO, 11;
+    Milliampere, "UO:0000037", b"UO:0000037", "milliampere", b"milliampere", UO, 37;
+    Microampere, "UO:0000038", b"UO:0000038", "microampere", b"microampere", UO, 38;
 ];
 
 impl Default for Unit {

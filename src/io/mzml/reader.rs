@@ -339,7 +339,7 @@ pub trait SpectrumBuilding<'a, C: CentroidLike, D: DeconvolutedCentroidLike, S: 
                     self.current_array_mut().unit = param.unit();
                 }
                 1003154 => {
-                    self.current_array_mut().name = ArrayType::DeconvolutedDriftTimeArray;
+                    self.current_array_mut().name = ArrayType::DeconvolutedIonMobilityArray;
                     self.current_array_mut().unit = param.unit();
                 }
                 1003155 => {
@@ -359,6 +359,46 @@ pub trait SpectrumBuilding<'a, C: CentroidLike, D: DeconvolutedCentroidLike, S: 
                 }
                 1003870 => {
                     self.current_array_mut().name = ArrayType::IndexArray;
+                }
+                1000820 => {
+                    self.current_array_mut().name = ArrayType::FlowRateArray;
+                    self.current_array_mut().unit = param.unit();
+                }
+                1000821 => {
+                    self.current_array_mut().name = ArrayType::PressureArray;
+                    self.current_array_mut().unit = param.unit();
+                }
+                1000822 => {
+                    self.current_array_mut().name = ArrayType::TemperatureArray;
+                    self.current_array_mut().unit = param.unit();
+                }
+                1002529 => {
+                    self.current_array_mut().name = ArrayType::ResolutionArray;
+                    self.current_array_mut().unit = param.unit();
+                }
+                1002530 => {
+                    self.current_array_mut().name = ArrayType::BaselineArray;
+                    self.current_array_mut().unit = param.unit();
+                }
+                1002893 => {
+                    self.current_array_mut().name = ArrayType::IonMobilityArray;
+                    self.current_array_mut().unit = param.unit();
+                }
+                1004073 => {
+                    self.current_array_mut().name = ArrayType::VoltageArray;
+                    self.current_array_mut().unit = param.unit();
+                }
+                1004075 => {
+                    self.current_array_mut().name = ArrayType::ElectricCurrentArray;
+                    self.current_array_mut().unit = param.unit();
+                }
+                1004077 => {
+                    self.current_array_mut().name = ArrayType::SolventGradientArray;
+                    self.current_array_mut().unit = param.unit();
+                }
+                1004079 => {
+                    self.current_array_mut().name = ArrayType::ThermoPeakFlagsArray;
+                    self.current_array_mut().unit = param.unit();
                 }
                 _ => {
                     self.current_array_mut().add_param(param.into());
@@ -3531,7 +3571,7 @@ mod test {
             ),
             (
                 1003154,
-                ArrayType::DeconvolutedDriftTimeArray,
+                ArrayType::DeconvolutedIonMobilityArray,
                 Unit::Millisecond,
             ),
             (
@@ -3539,6 +3579,19 @@ mod test {
                 ArrayType::DeconvolutedInverseReducedIonMobilityArray,
                 Unit::VoltSecondPerSquareCentimeter,
             ),
+            (1000820, ArrayType::FlowRateArray, Unit::MicrolitersPerMinute),
+            (1000821, ArrayType::PressureArray, Unit::Pascal),
+            (1000822, ArrayType::TemperatureArray, Unit::Celsius),
+            (1002529, ArrayType::ResolutionArray, Unit::Unknown),
+            (1002530, ArrayType::BaselineArray, Unit::Unknown),
+            (1002893, ArrayType::IonMobilityArray, Unit::Millisecond),
+            (1004073, ArrayType::VoltageArray, Unit::Volt),
+            (1004073, ArrayType::VoltageArray, Unit::Kilovolt),
+            (1004075, ArrayType::ElectricCurrentArray, Unit::Ampere),
+            (1004075, ArrayType::ElectricCurrentArray, Unit::Milliampere),
+            (1004075, ArrayType::ElectricCurrentArray, Unit::Microampere),
+            (1004077, ArrayType::SolventGradientArray, Unit::Percent),
+            (1004079, ArrayType::ThermoPeakFlagsArray, Unit::Unknown),
         ];
 
         for (acc, term, unit) in pairs {
