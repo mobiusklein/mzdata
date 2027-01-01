@@ -80,7 +80,7 @@ impl PyComponent {
     }
 
     #[getter]
-    fn order(&self) -> u8 {
+    fn order(&self) -> i32 {
         self.0.order
     }
 

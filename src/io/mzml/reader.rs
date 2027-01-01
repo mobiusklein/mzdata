@@ -2981,6 +2981,19 @@ mod test {
         assert_eq!(time.hour(), 18);
     }
 
+    #[test]
+    fn test_large_component_order() {
+        // OpenMS writes this for a component that it doesn't know
+        let text = fs::read_to_string("test/data/small.mzML")
+            .unwrap()
+            .replacen("<analyzer order=\"2\">", "<analyzer order=\"1234\">", 1);
+        let mut reader = MzMLReader::new(io::Cursor::new(&text));
+        let mut configurations = reader.instrument_configurations().values();
+        assert!(configurations.any(|c| c.iter().any(|c| c.order == 1234)));
+        assert_eq!(reader.instrument_configurations().len(), 2);
+        assert_eq!(reader.by_ref().count(), 48);
+    }
+
     #[test_log::test]
     fn reader_from_file() {
         let path = path::Path::new("./test/data/small.mzML");
