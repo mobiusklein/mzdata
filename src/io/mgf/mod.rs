@@ -397,6 +397,99 @@ mod test {
         }
     }
 
+    /// A spectrum for each header line, each followed by an ordinary one
+    fn with_headers(headers: &[&str]) -> String {
+        headers
+            .iter()
+            .map(|h| format!("BEGIN IONS\nTITLE={h}\nPEPMASS=400 10\n{h}\n100 10\nEND IONS\nBEGIN IONS\nTITLE=next\nPEPMASS=500\n200 20\nEND IONS\n"))
+            .collect()
+    }
+
+    /// A charge, or the possible ones when there are several
+    const CHARGES: [(&str, &[i32]); 7] = [
+        ("CHARGE=2", &[2]),
+        ("CHARGE=-2", &[-2]),
+        ("CHARGE=2+", &[2]),
+        ("CHARGE=2-", &[-2]),
+        ("CHARGE=2+ and 3+", &[2, 3]),
+        ("CHARGE=2-, 3- and 4-", &[-2, -3, -4]),
+        ("CHARGE=1,2,3", &[1, 2, 3]),
+    ];
+
+    /// A time, or the first and last one when there are several
+    const TIMES: [(&str, &[f64]); 6] = [
+        ("RTINSECONDS=60.5", &[60.5]),
+        ("RTINSECONDS=-1.0", &[-1.0]),
+        ("RTINSECONDS=95-97", &[95.0, 97.0]),
+        ("RTINSECONDS=1e-3-5", &[1e-3, 5.0]),
+        ("RTINSECONDS=95,96", &[95.0, 96.0]),
+        ("RTINSECONDS=95-97,99-101.5", &[95.0, 101.5]),
+    ];
+
+    #[test]
+    fn test_charge_and_time_headers() {
+        let headers: Vec<_> = CHARGES.iter().map(|c| c.0).chain(TIMES.iter().map(|t| t.0)).collect();
+        let spectra: Vec<_> = MGFReader::new(io::Cursor::new(with_headers(&headers))).collect();
+        assert_eq!(spectra.len(), headers.len() * 2);
+        let (charged, timed) = spectra.split_at(CHARGES.len() * 2);
+        for (pair, (header, charges)) in charged.chunks(2).zip(CHARGES) {
+            let ion = pair[0].precursor().unwrap().ion().unwrap();
+            let possible: Vec<_> = ion
+                .params()
+                .iter()
+                .filter(|p| p.curie() == Some(crate::curie!(MS:1000633)))
+                .map(|p| p.to_i32().unwrap())
+                .collect();
+            if let [charge] = charges {
+                assert_eq!(ion.charge, Some(*charge), "{header}");
+                assert!(possible.is_empty(), "{header}");
+            } else {
+                assert_eq!(ion.charge, None, "{header}");
+                assert_eq!(possible, charges, "{header}");
+            }
+            let next = pair[1].precursor().unwrap().ion().unwrap();
+            assert!(next.charge.is_none() && next.params().is_empty());
+        }
+        for (pair, (header, seconds)) in timed.chunks(2).zip(TIMES) {
+            let scans = pair[0].acquisition();
+            assert_eq!(scans.len(), seconds.len(), "{header}");
+            for (scan, time) in scans.iter().zip(seconds) {
+                assert!((scan.start_time * 60.0 - time).abs() < 1e-9, "{header}");
+            }
+            assert!(pair[1].acquisition().is_empty());
+        }
+
+        // A charge may come before the ion it belongs to, and the one in PEPMASS counts
+        for (lines, charge, n) in [
+            ("CHARGE=2+ and 3+\nPEPMASS=400 10", None, 2),
+            ("CHARGE=2+ and 3+\nPEPMASS=400 10 2+", Some(2), 0),
+        ] {
+            let mgf = format!("BEGIN IONS\nTITLE=a\n{lines}\n100 10\nEND IONS\n");
+            let scan = MGFReader::new(io::Cursor::new(mgf)).next().unwrap();
+            let ion = scan.precursor().unwrap().ion().unwrap();
+            assert_eq!((ion.charge, ion.params().len()), (charge, n), "{lines}");
+        }
+
+        for bad in [
+            "CHARGE=x", "CHARGE=-2-", "CHARGE=2+ and x", "RTINSECONDS=soon", "RTINSECONDS=95-", "RTINSECONDS=95,x",
+        ] {
+            let mut reader = MGFReader::new(io::Cursor::new(with_headers(&[bad])));
+            let err = reader.read_into(&mut Default::default()).unwrap_err();
+            assert!(matches!(err, MGFError::MalformedHeaderLine(_)), "{bad}: {err}");
+        }
+    }
+
+    const SIGNED_PEAKS_MGF: &[u8] = b"BEGIN IONS\nTITLE=signed\nPEPMASS=400\n100 10 1+\n200 20 2-\n300 30 3\nEND IONS\nBEGIN IONS\nTITLE=unsigned\nPEPMASS=400\n100 10 1\n200 20 -2\n300 30 3\nEND IONS\n";
+
+    #[test]
+    fn test_signed_fragment_charges() {
+        let spectra: Vec<_> = MGFReader::new(io::Cursor::new(SIGNED_PEAKS_MGF)).collect();
+        assert_eq!(spectra.len(), 2);
+        let peaks = spectra[0].deconvoluted_peaks.as_ref().unwrap();
+        assert_eq!(peaks.len(), 3);
+        assert_eq!(Some(peaks), spectra[1].deconvoluted_peaks.as_ref());
+    }
+
     #[test]
     fn test_read_charged_complex() -> io::Result<()> {
         let fh = io::BufReader::new(fs::File::open("./test/data/processed_batch.mgf.gz")?);
@@ -463,6 +556,21 @@ mod test {
         use tokio::fs;
 
 
+
+        #[tokio::test]
+        async fn test_charges_and_times_match_sync_reader() {
+            let headers: Vec<_> = CHARGES.iter().map(|c| c.0).chain(TIMES.iter().map(|t| t.0)).collect();
+            let mut mgf = with_headers(&headers).into_bytes();
+            mgf.extend_from_slice(SIGNED_PEAKS_MGF);
+            let mut reader = AsyncMGFReader::new(io::Cursor::new(&mgf)).await;
+            for expected in MGFReader::new(io::Cursor::new(&mgf)) {
+                let actual = reader.read_next().await.unwrap();
+                assert_eq!(actual.description, expected.description);
+                assert_eq!(actual.peaks, expected.peaks);
+                assert_eq!(actual.deconvoluted_peaks, expected.deconvoluted_peaks);
+            }
+            assert!(reader.read_next().await.is_none());
+        }
 
         #[tokio::test]
         async fn test_repositioning() {
