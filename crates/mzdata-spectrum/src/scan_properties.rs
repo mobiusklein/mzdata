@@ -1201,9 +1201,26 @@ pub enum ChromatogramType {
     TemperatureChromatogram,
     /// The intensity of the signal for a specific wavelength of EMR at each time point
     ElectromagneticRadiationChromatogram,
+    /// An electric potential of the instrument at each time point, such as a spray, capillary,
+    /// emitter or lens voltage
+    VoltageTimeSeries,
+    /// An electric current of the instrument at each time point, such as a spray, corona discharge
+    /// or filament emission current
+    ElectricCurrentTimeSeries,
+    /// The percentage of the pump flow delivered by one solvent channel (such as %B) at each time point
+    SolventGradientChromatogram,
+    /// The signal at each time point of a chromatography detector other than a mass spectrometer or
+    /// an EMR detector, such as a charged aerosol, refractive index or conductivity detector
+    DetectorSignalChromatogram,
 }
 
 impl ChromatogramType {
+    /// Detect that a "chromatogram type" term mapping is actually a "time series", not coupled to the
+    /// separation phase of the instrument
+    pub fn is_time_series(&self) -> bool {
+        matches!(self, Self::VoltageTimeSeries | Self::ElectricCurrentTimeSeries)
+    }
+
     /// Construct a [`ChromatogramType`] from a PSI-MS controlled vocabulary ID
     pub fn from_accession(accession: AccessionIntCode) -> Option<Self> {
         let tp = match accession {
@@ -1219,6 +1236,10 @@ impl ChromatogramType {
             1000811 => Self::ElectromagneticRadiationChromatogram,
             1000626 => Self::Unknown,
             1002715 => Self::TemperatureChromatogram,
+            1004072 => Self::VoltageTimeSeries,
+            1004074 => Self::ElectricCurrentTimeSeries,
+            1004076 => Self::SolventGradientChromatogram,
+            1004078 => Self::DetectorSignalChromatogram,
             _ => return None,
         };
         Some(tp)
@@ -1269,20 +1290,18 @@ impl ChromatogramType {
             Self::TotalIonCurrentChromatogram => CURIE::new(ControlledVocabulary::MS, 1000235),
             Self::BasePeakChromatogram => CURIE::new(ControlledVocabulary::MS, 1000628),
             Self::SelectedIonCurrentChromatogram => CURIE::new(ControlledVocabulary::MS, 1000627),
-            Self::SelectedIonMonitoringChromatogram => {
-                CURIE::new(ControlledVocabulary::MS, 1000472)
-            }
-            Self::SelectedReactionMonitoringChromatogram => {
-                CURIE::new(ControlledVocabulary::MS, 1000473)
-            }
+            Self::SelectedIonMonitoringChromatogram => CURIE::new(ControlledVocabulary::MS, 1001472),
+            Self::SelectedReactionMonitoringChromatogram => CURIE::new(ControlledVocabulary::MS, 1001473),
             Self::AbsorptionChromatogram => CURIE::new(ControlledVocabulary::MS, 1000812),
-            Self::ElectromagneticRadiationChromatogram => {
-                CURIE::new(ControlledVocabulary::MS, 1000811)
-            }
+            Self::ElectromagneticRadiationChromatogram => CURIE::new(ControlledVocabulary::MS, 1000811),
             Self::EmissionChromatogram => CURIE::new(ControlledVocabulary::MS, 1000813),
             Self::FlowRateChromatogram => CURIE::new(ControlledVocabulary::MS, 1003020),
             Self::PressureChromatogram => CURIE::new(ControlledVocabulary::MS, 1003019),
             Self::TemperatureChromatogram => CURIE::new(ControlledVocabulary::MS, 1002715),
+            Self::VoltageTimeSeries => CURIE::new(ControlledVocabulary::MS, 1004072),
+            Self::ElectricCurrentTimeSeries => CURIE::new(ControlledVocabulary::MS, 1004074),
+            Self::SolventGradientChromatogram => CURIE::new(ControlledVocabulary::MS, 1004076),
+            Self::DetectorSignalChromatogram => CURIE::new(ControlledVocabulary::MS, 1004078),
             Self::Unknown => CURIE::new(ControlledVocabulary::MS, 1000626),
         }
     }
@@ -1376,6 +1395,24 @@ mod contains_tests {
         assert_eq!(this.target, 500.0);
         assert!(this.upper_bound.is_zero());
         assert_eq!(this.lower_bound, 498.0);
+    }
+
+    #[test]
+    fn chromatogram_type_curie_round_trip() {
+        let pairs = [
+            (1001472, ChromatogramType::SelectedIonMonitoringChromatogram),
+            (1001473, ChromatogramType::SelectedReactionMonitoringChromatogram),
+            (1004072, ChromatogramType::VoltageTimeSeries),
+            (1004074, ChromatogramType::ElectricCurrentTimeSeries),
+            (1004076, ChromatogramType::SolventGradientChromatogram),
+            (1004078, ChromatogramType::DetectorSignalChromatogram),
+        ];
+
+        for (accession, tp) in pairs {
+            let curie = CURIE::new(ControlledVocabulary::MS, accession);
+            assert_eq!(tp.to_curie(), curie);
+            assert_eq!(ChromatogramType::from_curie(curie), Some(tp));
+        }
     }
 
     // Regression tests for the isolation/scan-window `contains` membership check. A prior bug used
