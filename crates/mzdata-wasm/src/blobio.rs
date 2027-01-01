@@ -29,7 +29,11 @@ impl From<Blob> for BufferHandle {
 
 impl From<Uint8Array> for BufferHandle {
     fn from(value: Uint8Array) -> Self {
-        Self::Blob(gloo_file::Blob::new(value.buffer()))
+        // Build the blob from the array, not from `value.buffer()`, because the array may be a view
+        // of only part of its buffer.
+        let blob = Blob::new_with_u8_array_sequence(&js_sys::Array::of1(&value))
+            .expect("Failed to create a Blob from a Uint8Array");
+        Self::from(blob)
     }
 }
 
@@ -261,7 +265,7 @@ impl WebIO {
                         self.position = self.position - offset_u
                     }
                 } else {
-                    self.position = size;
+                    self.position = self.position.saturating_add(offset_u).min(size);
                 }
             }
         }

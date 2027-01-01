@@ -6,3 +6,6 @@ wasm-dev:
 
 lib:
     cd mzdata_ts && npm install . && npm run build
+
+test:
+    cd mzdata_ts && npm run test
