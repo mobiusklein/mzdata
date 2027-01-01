@@ -582,6 +582,8 @@ pub struct IndexedMzMLIndexExtractor {
     pub chromatogram_index: OffsetIndex,
     pub state: IndexParserState,
     last_id: String,
+    /// Whether an entry had to be left out because it has no ID
+    pub(crate) incomplete: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -727,7 +729,8 @@ impl IndexedMzMLIndexExtractor {
                         let key = mem::take(&mut self.last_id);
                         self.spectrum_index.insert(key, offset);
                     } else {
-                        warn!("Out of order text in index")
+                        warn!("Out of order text in index");
+                        self.incomplete = true;
                     }
                 }
             }
@@ -740,7 +743,8 @@ impl IndexedMzMLIndexExtractor {
                         let key = mem::take(&mut self.last_id);
                         self.chromatogram_index.insert(key, offset);
                     } else {
-                        warn!("Out of order text in index")
+                        warn!("Out of order text in index");
+                        self.incomplete = true;
                     }
                 }
             }

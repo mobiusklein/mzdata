@@ -2754,12 +2754,37 @@ impl<
             }
         }
         self.buffer.clear();
+        if !self.index_fits(&indexer) {
+            debug!("The index at the end of the file does not fit it");
+            self.handle.seek(SeekFrom::Start(current_position))?;
+            return Err(MzMLIndexingError::OffsetNotFound);
+        }
         self.spectrum_index = indexer.spectrum_index;
         self.spectrum_index.init = true;
         *self.chromatogram_index = indexer.chromatogram_index;
         self.chromatogram_index.init = true;
         self.handle.seek(SeekFrom::Start(current_position))?;
         Ok(self.spectrum_index.len() as u64)
+    }
+
+    /// Check that the index is complete, and that its first and last entries lead to their elements.
+    /// A file that was changed after it was indexed still has the old offsets.
+    fn index_fits(&mut self, indexer: &IndexedMzMLIndexExtractor) -> bool {
+        let spectra = &indexer.spectrum_index.offsets;
+        let chromatograms = &indexer.chromatogram_index.offsets;
+        if indexer.incomplete || (spectra.is_empty() && chromatograms.is_empty()) {
+            return false;
+        }
+        for (tag, offsets) in [("spectrum", spectra), ("chromatogram", chromatograms)] {
+            for (_, offset) in offsets.first().into_iter().chain(offsets.last()) {
+                let found = self.handle.seek(SeekFrom::Start(*offset)).is_ok()
+                    && matches!(self.check_stream(tag), Ok(true));
+                if !found {
+                    return false;
+                }
+            }
+        }
+        true
     }
 
     /// Builds an offset index to each `<spectrum>` and `<chromatogram>` XML element
@@ -3578,6 +3603,29 @@ mod test {
             let mut params = spectrum.params().iter();
             let param = params.find(|p| p.name == "base peak intensity");
             assert_eq!(param.unwrap().unit, Unit::DetectorCounts, "{unit}");
+        }
+    }
+
+    #[test]
+    fn test_wrong_index_is_rebuilt() {
+        let text = fs::read_to_string("test/data/small.mzML").unwrap();
+        let (_, offset) = text.rsplit_once("<indexListOffset>").unwrap();
+        let (offset, _) = offset.split_once('<').unwrap();
+        let (_, tic) = text.rsplit_once(r#"<offset idRef="TIC">"#).unwrap();
+        let (tic, _) = tic.split_once('<').unwrap();
+        for input in [
+            // The index is said to start after the end of the file
+            text.replace(&format!(">{offset}<"), ">99999999<"),
+            // The chromatogram is somewhere else
+            text.replace(&format!(">{tic}<"), ">5000<"),
+            // An entry has no ID
+            text.replace(r#"<offset idRef="TIC">"#, r#"<offset idxRef="TIC">"#),
+        ] {
+            assert_ne!(input, text);
+            let mut reader = MzMLReader::new_indexed(io::Cursor::new(&input));
+            assert_eq!(reader.len(), 48);
+            assert_eq!(reader.get_spectrum_by_index(47).unwrap().index(), 47);
+            assert_eq!(reader.get_chromatogram_by_id("TIC").unwrap().id(), "TIC");
         }
     }
 
