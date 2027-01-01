@@ -54,6 +54,22 @@ use super::{
 
 pub type Bytes = Vec<u8>;
 
+/// The name of a term in today's vocabulary. Some terms had other names when older files were
+/// written, such as "scan time", but their accessions are the same.
+fn current_name(param: &impl ParamLike) -> &str {
+    match param.curie() {
+        Some(curie!(MS:1000016)) => "scan start time",
+        // The m/z of an ion had no term of its own at first
+        Some(curie!(MS:1000040) | curie!(MS:1000744)) => "selected ion m/z",
+        Some(curie!(MS:1000042)) => "peak intensity",
+        Some(curie!(MS:1000127)) => "centroid spectrum",
+        Some(curie!(MS:1000128)) => "profile spectrum",
+        Some(curie!(MS:1000500)) => "scan window upper limit",
+        Some(curie!(MS:1000501)) => "scan window lower limit",
+        _ => param.name(),
+    }
+}
+
 /// Convert mzML spectrum XML into [`MultiLayerSpectrum`](crate::spectrum::MultiLayerSpectrum)
 pub trait SpectrumBuilding<'a, C: CentroidLike, D: DeconvolutedCentroidLike, S: SpectrumLike<C, D>>
 {
@@ -404,7 +420,7 @@ pub trait SpectrumBuilding<'a, C: CentroidLike, D: DeconvolutedCentroidLike, S: 
 
     /// Put a parameter-like instance into the current [`SelectedIon`]
     fn fill_selected_ion(&mut self, param: Param) -> Result<(), MzMLParserError> {
-        match param.name.as_ref() {
+        match current_name(&param) {
             "selected ion m/z" => {
                 self.selected_ion_mut().mz = param.to_f64().map_err(|e| {
                     MzMLParserError::from_param_value_parse(
@@ -574,7 +590,7 @@ pub trait SpectrumBuilding<'a, C: CentroidLike, D: DeconvolutedCentroidLike, S: 
     /// Put a parameter-like instance into the current [`ScanWindow`]
     fn fill_scan_window(&mut self, param: Param) -> Result<(), MzMLParserError> {
         let window = self.scan_window_mut();
-        match param.name.as_ref() {
+        match current_name(&param) {
             "scan window lower limit" => {
                 window.lower_bound = param.to_f32().map_err(|e| {
                     MzMLParserError::from_param_value_parse(
@@ -737,7 +753,7 @@ impl<'inner, C: CentroidLike, D: DeconvolutedCentroidLike>
         &mut self,
         param: P,
     ) -> Result<(), MzMLParserError> {
-        match param.name() {
+        match current_name(&param) {
             "ms level" => {
                 self.ms_level = param.to_i32().map_err(|e| {
                     MzMLParserError::from_param_value_parse(
@@ -941,8 +957,8 @@ impl<
             }
             MzMLParserState::Scan => {
                 let event = self.acquisition.last_scan_mut().unwrap();
-                match param.name.as_bytes() {
-                    b"scan start time" => {
+                match current_name(&param) {
+                    "scan start time" => {
                         let value: f64 = param.to_f64().map_err(|e| {
                             MzMLParserError::from_param_value_parse(
                                 e,
@@ -962,7 +978,7 @@ impl<
                         };
                         event.start_time = value;
                     }
-                    b"ion injection time" => {
+                    "ion injection time" => {
                         event.injection_time = param.to_f64().map_err(|e| {
                             MzMLParserError::from_param_value_parse(
                                 e,
@@ -1324,8 +1340,8 @@ impl<C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFro
                                 self.acquisition.add_param(param.into())
                             }
                         }
-                        MzMLParserState::Scan => match param.name.as_bytes() {
-                            b"scan start time" => {
+                        MzMLParserState::Scan => match current_name(&param) {
+                            "scan start time" => {
                                 let value: f64 = param.to_f64().map_err(|e| {
                                     MzMLParserError::from_param_value_parse(
                                         e,
@@ -1349,7 +1365,7 @@ impl<C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFro
                                 };
                                 self.acquisition.last_scan_mut().unwrap().start_time = value;
                             }
-                            b"ion injection time" => {
+                            "ion injection time" => {
                                 self.acquisition.last_scan_mut().unwrap().injection_time =
                                     param.to_f32().map_err(|e| {
                                         MzMLParserError::from_param_value_parse(
@@ -3349,6 +3365,32 @@ mod test {
             .unwrap();
         assert_eq!(min_msn_idx, 142);
         assert_eq!(groups.len(), 188);
+        Ok(())
+    }
+
+    #[test]
+    fn test_older_term_names() -> io::Result<()> {
+        let mut text = fs::read_to_string("test/data/small.mzML")?;
+        for (term, older) in [
+            (r#"MS:1000016" name="scan start time"#, r#"MS:1000016" name="scan time"#),
+            (r#"MS:1000744" name="selected ion m/z"#, r#"MS:1000040" name="m/z"#),
+            (r#"MS:1000042" name="peak intensity"#, r#"MS:1000042" name="intensity"#),
+            (r#"MS:1000127" name="centroid spectrum"#, r#"MS:1000127" name="centroid mass spectrum"#),
+            (r#"MS:1000128" name="profile spectrum"#, r#"MS:1000128" name="profile mass spectrum"#),
+            (r#"MS:1000500" name="scan window upper limit"#, r#"MS:1000500" name="scan m/z upper limit"#),
+            (r#"MS:1000501" name="scan window lower limit"#, r#"MS:1000501" name="scan m/z lower limit"#),
+        ] {
+            assert!(text.contains(term), "{term}");
+            text = text.replace(term, older);
+        }
+        let mut expected = MzMLReader::open_path("test/data/small.mzML")?;
+        let reader = MzMLReader::new(io::Cursor::new(&text));
+        let mut n = 0;
+        for (a, b) in reader.zip(expected.by_ref()) {
+            assert_eq!(a.description(), b.description());
+            n += 1;
+        }
+        assert_eq!(n, 48);
         Ok(())
     }
 
