@@ -3372,6 +3372,26 @@ mod test {
     }
 
     #[test]
+    fn test_older_unit_name() {
+        let text = fs::read_to_string("test/data/small.mzML").unwrap();
+        // ThermoRawFileParser and Proteome Discoverer write the older name of this unit
+        for unit in [
+            r#"unitAccession="MS:1000131" unitName="number of counts""#,
+            r#"unitName="number of counts" unitAccession="MS:1000131""#,
+        ] {
+            let current = r#"unitAccession="MS:1000131" unitName="number of detector counts""#;
+            let input = text.replace(current, unit);
+            let spectrum = MzMLReader::new(io::Cursor::new(&input)).next().unwrap();
+            let arrays = spectrum.raw_arrays().unwrap();
+            let array = arrays.get(&ArrayType::IntensityArray).unwrap();
+            assert_eq!(array.unit, Unit::DetectorCounts, "{unit}");
+            let mut params = spectrum.params().iter();
+            let param = params.find(|p| p.name == "base peak intensity");
+            assert_eq!(param.unwrap().unit, Unit::DetectorCounts, "{unit}");
+        }
+    }
+
+    #[test]
     fn test_build_index_finds_chromatograms() -> io::Result<()> {
         let text = fs::read_to_string("test/data/small.mzML")?;
         let between = |from: &str, to: &str| {
