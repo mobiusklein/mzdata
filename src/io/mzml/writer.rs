@@ -1004,28 +1004,30 @@ where
         }
         end_event!(self, fc_tag);
 
-        let mut outer = bstart!("sourceFileList");
-        let count = self.file_description.source_files.len().to_string();
-        attrib!("count", count, outer);
-        self.handle.write_event(Event::Start(outer.borrow()))?;
-        for sf in self.file_description.source_files.iter() {
-            let mut tag = bstart!("sourceFile");
-            attrib!("id", sf.id, tag);
-            attrib!("name", sf.name, tag);
-            attrib!("location", sf.location, tag);
-            self.handle.write_event(Event::Start(tag.borrow()))?;
-            if let Some(param) = sf.file_format.as_ref() {
-                self.handle.write_param(param)?
+        if !self.file_description.source_files.is_empty() {
+            let mut outer = bstart!("sourceFileList");
+            let count = self.file_description.source_files.len().to_string();
+            attrib!("count", count, outer);
+            self.handle.write_event(Event::Start(outer.borrow()))?;
+            for sf in self.file_description.source_files.iter() {
+                let mut tag = bstart!("sourceFile");
+                attrib!("id", sf.id, tag);
+                attrib!("name", sf.name, tag);
+                attrib!("location", sf.location, tag);
+                self.handle.write_event(Event::Start(tag.borrow()))?;
+                if let Some(param) = sf.file_format.as_ref() {
+                    self.handle.write_param(param)?
+                }
+                if let Some(param) = sf.id_format.as_ref() {
+                    self.handle.write_param(param)?
+                }
+                for param in sf.params() {
+                    self.handle.write_param(param)?
+                }
+                self.handle.write_event(Event::End(tag.to_end()))?;
             }
-            if let Some(param) = sf.id_format.as_ref() {
-                self.handle.write_param(param)?
-            }
-            for param in sf.params() {
-                self.handle.write_param(param)?
-            }
-            self.handle.write_event(Event::End(tag.to_end()))?;
+            self.handle.write_event(Event::End(outer.to_end()))?;
         }
-        self.handle.write_event(Event::End(outer.to_end()))?;
 
         end_event!(self, fd);
         Ok(())
@@ -1141,6 +1143,18 @@ where
         Ok(())
     }
 
+    /// The ID that an instrument configuration is written under and referred to by: the one it
+    /// was read with, or one made from its number.
+    fn instrument_ref(&self, id: u32) -> String {
+        let config = self.instrument_configurations.get(&id);
+        if config.is_none() {
+            log::warn!("Writing a reference to instrument configuration {id}, which does not exist");
+        }
+        config
+            .and_then(|ic| ic.name.clone())
+            .unwrap_or_else(|| instrument_id(&id))
+    }
+
     fn write_instrument_configuration(&mut self) -> WriterResult {
         let mut outer = bstart!("instrumentConfigurationList");
         let count = self.instrument_configurations.len().to_string();
@@ -1153,36 +1167,38 @@ where
         for key in configs {
             let ic = self.instrument_configurations.get(key).unwrap();
             let mut tag = bstart!("instrumentConfiguration");
-            let inst_id = instrument_id(&ic.id);
+            let inst_id = self.instrument_ref(*key);
             attrib!("id", inst_id, tag);
             self.handle.write_event(Event::Start(tag.borrow()))?;
             self.handle
                 .write_param_list_with_refs(ic.params().iter(), &self.param_groups)?;
-            let mut comp_list_tag = bstart!("componentList");
-            let comp_count = ic.components.len().to_string();
-            attrib!("count", comp_count, comp_list_tag);
-            self.handle
-                .write_event(Event::Start(comp_list_tag.borrow()))?;
-            for comp in ic.components.iter() {
-                let mut cmp_tag = match comp.component_type {
-                    ComponentType::Analyzer => bstart!("analyzer"),
-                    ComponentType::Detector => bstart!("detector"),
-                    ComponentType::IonSource => bstart!("source"),
-                    ComponentType::Unknown => {
-                        log::error!("Could not identify component tag for {:?}, skipping", comp);
-                        continue
+            if !ic.components.is_empty() {
+                let mut comp_list_tag = bstart!("componentList");
+                let comp_count = ic.components.len().to_string();
+                attrib!("count", comp_count, comp_list_tag);
+                self.handle
+                    .write_event(Event::Start(comp_list_tag.borrow()))?;
+                for comp in ic.components.iter() {
+                    let mut cmp_tag = match comp.component_type {
+                        ComponentType::Analyzer => bstart!("analyzer"),
+                        ComponentType::Detector => bstart!("detector"),
+                        ComponentType::IonSource => bstart!("source"),
+                        ComponentType::Unknown => {
+                            log::error!("Could not identify component tag for {:?}, skipping", comp);
+                            continue
+                        }
+                    };
+                    let order = comp.order.to_string();
+                    attrib!("order", order, cmp_tag);
+                    self.handle.write_event(Event::Start(cmp_tag.borrow()))?;
+                    for param in comp.params() {
+                        self.handle.write_param(param)?
                     }
-                };
-                let order = comp.order.to_string();
-                attrib!("order", order, cmp_tag);
-                self.handle.write_event(Event::Start(cmp_tag.borrow()))?;
-                for param in comp.params() {
-                    self.handle.write_param(param)?
+                    self.handle.write_event(Event::End(cmp_tag.to_end()))?;
                 }
-                self.handle.write_event(Event::End(cmp_tag.to_end()))?;
+                self.handle
+                    .write_event(Event::End(comp_list_tag.to_end()))?;
             }
-            self.handle
-                .write_event(Event::End(comp_list_tag.to_end()))?;
             if !ic.software_reference.is_empty() {
                 let mut sw = bstart!("softwareRef");
                 attrib!("ref", ic.software_reference, sw);
@@ -1234,8 +1250,7 @@ where
             .or_else(|| self.instrument_configurations.keys().copied().min());
         attrib!("id", run_id, run);
         if let Some(ic_ref) = default_instrument_id {
-            let ic = self.instrument_configurations().get(&ic_ref).unwrap();
-            let inst_id = ic.name.clone().unwrap_or_else(|| instrument_id(&ic_ref));
+            let inst_id = self.instrument_ref(ic_ref);
             attrib!("defaultInstrumentConfigurationRef", inst_id, run);
         }
 
@@ -1251,13 +1266,9 @@ where
         };
 
         if let Some(start_time) = self.run.start_time.as_ref() {
-            match jiff::fmt::rfc2822::DateTimePrinter::new().timestamp_to_rfc9110_string(start_time)
-            {
-                Ok(stamp) => attrib!("startTimeStamp", stamp, run),
-                Err(e) => {
-                    log::error!("Failed to format mzML run startTimeSamp: {e}");
-                }
-            }
+            // `startTimeStamp` is an `xs:dateTime`, which is how a `Timestamp` is displayed
+            let stamp = start_time.to_string();
+            attrib!("startTimeStamp", stamp, run);
         }
 
         self.handle.write_event(Event::Start(run))?;
@@ -1506,17 +1517,7 @@ where
             } else {
                 false
             };
-            let id = if let Some(ic) = self
-                .instrument_configurations()
-                .get(&scan.instrument_configuration_id)
-            {
-                ic.name
-                    .clone()
-                    .unwrap_or_else(|| instrument_id(&scan.instrument_configuration_id))
-            } else {
-                log::warn!("Writing mzML scan with instrument configuration id of {} with no mapped configuration", scan.instrument_configuration_id);
-                instrument_id(&scan.instrument_configuration_id)
-            };
+            let id = self.instrument_ref(scan.instrument_configuration_id);
             attrib!("instrumentConfigurationRef", id, scan_tag);
             self.handle.write_event(Event::Start(scan_tag.borrow()))?;
 
@@ -1674,7 +1675,12 @@ where
         let mut product_list_tag = bstart!("productList");
         attrib!("count", "1", product_list_tag);
         start_event!(self, product_list_tag);
+        self.write_product_element(product)?;
+        end_event!(self, product_list_tag);
+        Ok(())
+    }
 
+    fn write_product_element(&mut self, product: &Product) -> WriterResult {
         let product_tag = bstart!("product");
         self.handle
             .write_event(Event::Start(product_tag.borrow()))?;
@@ -1682,7 +1688,6 @@ where
         let iw = &product.isolation_window;
         self.write_isolation_window(iw)?;
         end_event!(self, product_tag);
-        end_event!(self, product_list_tag);
         Ok(())
     }
 
@@ -1699,20 +1704,27 @@ where
         start_event!(self, precursor_list_tag);
 
         for precursor in precursors {
-            let mut precursor_tag = bstart!("precursor");
-            if let Some(prec_id) = precursor.precursor_id() {
-                attrib!("spectrumRef", prec_id, precursor_tag);
-            }
-            self.handle
-                .write_event(Event::Start(precursor_tag.borrow()))?;
-
-            let iw = precursor.isolation_window();
-            self.write_isolation_window(iw)?;
-            self.write_selected_ions(precursor)?;
-            self.write_activation(precursor)?;
-            end_event!(self, precursor_tag);
+            self.write_precursor_element(precursor)?;
         }
         end_event!(self, precursor_list_tag);
+        Ok(())
+    }
+
+    fn write_precursor_element(&mut self, precursor: &impl PrecursorSelection) -> WriterResult {
+        let mut precursor_tag = bstart!("precursor");
+        if let Some(prec_id) = precursor.precursor_id() {
+            attrib!("spectrumRef", prec_id, precursor_tag);
+        }
+        self.handle
+            .write_event(Event::Start(precursor_tag.borrow()))?;
+
+        let iw = precursor.isolation_window();
+        self.write_isolation_window(iw)?;
+        if precursor.has_ions() {
+            self.write_selected_ions(precursor)?;
+        }
+        self.write_activation(precursor)?;
+        end_event!(self, precursor_tag);
         Ok(())
     }
 
@@ -2028,7 +2040,10 @@ where
         self.write_signal_properties(spectrum)?;
 
         self.write_scan_list(spectrum.acquisition())?;
-        self.write_precursor(spectrum.precursor_iter())?;
+        let precursors = spectrum.precursor_iter();
+        if precursors.len() > 0 {
+            self.write_precursor(precursors)?;
+        }
         Ok(())
     }
 
@@ -2181,11 +2196,12 @@ where
         self.write_param_list(chromatogram.params().iter())?;
 
         if let Some(precursor) = chromatogram.precursor() {
-            self.write_precursor(core::slice::from_ref(precursor).into_iter())?;
+            // A chromatogram holds these elements directly, where a spectrum has lists of them
+            self.write_precursor_element(precursor)?;
         }
 
         if let Some(product) = chromatogram.product() {
-            self.write_product(product)?;
+            self.write_product_element(product)?;
         }
 
         self.write_binary_data_arrays(&chromatogram.arrays, default_array_len)?;
@@ -2308,6 +2324,104 @@ mod test {
             + tag.len();
         let expected = hex::encode(sha1::Sha1::digest(&bytes[..end]));
         assert_eq!(&bytes[end..end + expected.len()], expected.as_bytes());
+    }
+
+    fn write_all(
+        metadata: &impl MSDataFileMetadata,
+        spectra: &[crate::Spectrum],
+        chromatograms: &[Chromatogram],
+    ) -> Result<String, MzMLWriterError> {
+        let mut bytes = Vec::new();
+        let mut writer = MzMLWriter::new(&mut bytes);
+        writer.copy_metadata_from(metadata);
+        writer.set_spectrum_count(spectra.len() as u64);
+        for spectrum in spectra {
+            writer.write(spectrum)?;
+        }
+        for chromatogram in chromatograms {
+            writer.write_chromatogram(chromatogram)?;
+        }
+        writer.close()?;
+        drop(writer);
+        Ok(String::from_utf8(bytes).unwrap())
+    }
+
+    #[test]
+    fn run_attributes_round_trip() -> WriterResult {
+        let text = fs::read_to_string("test/data/small.mzML")?
+            .replace("\"IC1\"", "\"FTICR\"")
+            .replace("\"IC2\"", "\"LTQ\"");
+        let mut reader = MzMLReader::new(io::Cursor::new(&text));
+        let spectra: Vec<_> = reader.by_ref().collect();
+        assert_eq!(spectra.len(), 48);
+        let written = write_all(&reader, &spectra, &[])?;
+
+        assert!(written.contains(" startTimeStamp=\"2005-07-20T18:44:22Z\""));
+        for id in ["FTICR", "LTQ"] {
+            assert!(written.contains(&format!("<instrumentConfiguration id=\"{id}\">")));
+            assert!(written.contains(&format!("<scan instrumentConfigurationRef=\"{id}\">")));
+        }
+        assert!(written.contains(" defaultInstrumentConfigurationRef=\"FTICR\""));
+        assert!(!written.contains("\"IC1\"") && !written.contains("\"IC2\""));
+
+        let mut again = MzMLReader::new(io::Cursor::new(&written));
+        assert_eq!(again.run_description(), reader.run_description());
+        for (id, config) in reader.instrument_configurations() {
+            let other = &again.instrument_configurations()[id];
+            assert_eq!(other.name, config.name);
+            assert_eq!(other.components, config.components);
+        }
+        for (a, b) in again.by_ref().zip(&spectra) {
+            assert_eq!(a.acquisition(), b.acquisition());
+            assert_eq!(a.description.precursor, b.description.precursor);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn optional_lists_are_omitted_when_empty() -> WriterResult {
+        let mut reader = MzMLReader::open_path("test/data/small.mzML")?;
+        let spectra: Vec<_> = reader.iter().collect();
+        let written = write_all(&reader, &spectra, &[])?;
+        let n = spectra.iter().filter(|s| s.precursor().is_some()).count();
+        assert!(n > 0 && n < spectra.len());
+        assert_eq!(written.matches("<precursorList ").count(), n);
+
+        reader.file_description_mut().source_files.clear();
+        for config in reader.instrument_configurations_mut().values_mut() {
+            config.components.clear();
+        }
+        let written = write_all(&reader, &[], &[])?;
+        assert!(!written.contains("<sourceFileList"));
+        assert!(!written.contains("<componentList"));
+        Ok(())
+    }
+
+    #[test]
+    fn chromatogram_precursor_and_product_are_not_lists() -> WriterResult {
+        let mut reader = MzMLReader::open_path("test/data/small.mzML")?;
+        let mut chromatogram = reader.get_chromatogram_by_id("TIC").unwrap();
+        let description = chromatogram.description_mut();
+        description.id = "with precursor".into();
+        description.precursor.push(Precursor {
+            isolation_window: IsolationWindow::around(500.0, 0.5),
+            ..Default::default()
+        });
+        description.products.push(Product {
+            isolation_window: IsolationWindow::around(200.0, 0.5),
+        });
+        reader.reset();
+        let spectrum = reader.next().unwrap();
+        assert!(spectrum.precursor().is_none());
+
+        let written = write_all(&reader, &[spectrum], &[chromatogram])?;
+        for tag in ["<precursorList", "<productList", "<selectedIonList"] {
+            assert!(!written.contains(tag), "{tag}");
+        }
+        for tag in ["<precursor>", "<product>"] {
+            assert_eq!(written.matches(tag).count(), 1, "{tag}");
+        }
+        Ok(())
     }
 
     #[test]
