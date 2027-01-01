@@ -3486,6 +3486,52 @@ mod test {
         Ok(())
     }
 
+    #[test]
+    fn test_product_isolation_window() -> io::Result<()> {
+        let window = |mz: f32| {
+            format!(
+                r#"<isolationWindow><cvParam cvRef="MS" accession="MS:1000827" name="isolation window target m/z" value="{mz}"/></isolationWindow>"#
+            )
+        };
+        let text = fs::read_to_string("test/data/small.mzML")?;
+
+        let tic = text.find("<chromatogram ").unwrap();
+        let arrays = tic + text[tic..].find("<binaryDataArrayList").unwrap();
+        let input = format!(
+            "{}<precursor>{}<activation/></precursor><product>{}</product>{}",
+            &text[..arrays],
+            window(456.7),
+            window(678.9),
+            &text[arrays..]
+        );
+        let mut reader = MzMLReader::new(io::Cursor::new(&input));
+        reader.chromatogram_index.insert("TIC", tic as u64);
+        let chromatogram = reader.get_chromatogram_by_id("TIC").unwrap();
+        let precursor = chromatogram.precursor().unwrap();
+        assert_eq!(precursor.isolation_window.target, 456.7);
+        let product = chromatogram.product().unwrap();
+        assert_eq!(product.isolation_window.target, 678.9);
+        assert_eq!(chromatogram.time()?.len(), 48);
+
+        // In a spectrum, the product must leave the precursor alone
+        let input = text.replace(
+            "</precursorList>",
+            &format!(
+                r#"</precursorList><productList count="1"><product>{}</product></productList>"#,
+                window(678.9)
+            ),
+        );
+        let expected = MzMLReader::new(io::Cursor::new(&text));
+        let mut n = 0;
+        for (a, b) in MzMLReader::new(io::Cursor::new(&input)).zip(expected) {
+            assert_eq!(a.description, b.description);
+            assert_eq!(a.peaks, b.peaks);
+            n += 1;
+        }
+        assert_eq!(n, 48);
+        Ok(())
+    }
+
     #[test_log::test]
     fn test_array_collection() -> io::Result<()> {
         let path = path::Path::new("./test/data/small.mzML");
