@@ -438,13 +438,10 @@ impl<'a, C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + Buil
                     _ => return self.inner.empty_element(event, state, reader_position),
                 }
             }
-            // Delegate referenceableParamGroupRef to inner parser so array type/dtype get set
-            b"referenceableParamGroupRef" => {
-                return self.inner.empty_element(event, state, reader_position);
-            }
-            _ => {}
+            // Delegate the rest to the inner parser, such as referenceableParamGroupRef so that
+            // array type/dtype get set
+            _ => self.inner.empty_element(event, state, reader_position),
         }
-        Ok(state)
     }
 
     fn end_element(&mut self, event: &BytesEnd, state: MzMLParserState) -> ParserResult {

@@ -1402,7 +1402,11 @@ impl<C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFro
                     Err(err) => return Err(err),
                 }
             }
-            &_ => {}
+            // Any other element starts and ends here, such as `<scan spectrumRef="..."/>`
+            _ => {
+                let inner = self.start_element(event, state)?;
+                return self.end_element(&event.to_end(), inner);
+            }
         }
         Ok(state)
     }
@@ -3377,6 +3381,32 @@ mod test {
         }
         assert_eq!(n, 48);
         Ok(())
+    }
+
+    #[test]
+    fn test_self_closing_elements() {
+        let mut text = fs::read_to_string("test/data/small.mzML").unwrap();
+        for (previous, element) in [
+            ("</software>", r#"<software id="MSFragger" version="4.2"/>"#),
+            ("</detector>", r#"<detector order="4"/>"#),
+            ("</scan>", r#"<scan spectrumRef="frame=2 scan=648"/>"#),
+        ] {
+            let end = text.find(previous).unwrap() + previous.len();
+            text.insert_str(end, element);
+        }
+        let mut expected = MzMLReader::open_path("test/data/small.mzML").unwrap();
+        let mut reader = MzMLReader::new(io::Cursor::new(&text));
+        assert_eq!(reader.softwares().len(), expected.softwares().len() + 1);
+        assert!(reader.softwares().iter().any(|s| s.id == "MSFragger"));
+        let components = &reader.instrument_configurations()[&0].components;
+        assert_eq!(components.last().unwrap().order, 4);
+
+        let spectrum = reader.next().unwrap();
+        let scans = &spectrum.acquisition().scans;
+        assert_eq!(scans.len(), 2);
+        assert_eq!(scans[0], expected.next().unwrap().acquisition().scans[0]);
+        assert_eq!(scans[1].spectrum_reference.as_deref(), Some("frame=2 scan=648"));
+        assert_eq!(reader.count(), 47);
     }
 
     #[test]

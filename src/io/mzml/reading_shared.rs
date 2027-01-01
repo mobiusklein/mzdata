@@ -1475,11 +1475,6 @@ impl FileMetadataBuilder<'_> {
                 }
                 Err(err) => return Err(err),
             },
-            // A group without parameters may be written as a self-closing element.
-            b"referenceableParamGroup" => {
-                self.start_element(event, state)?;
-                return Ok(state);
-            }
             b"softwareRef" => {
                 if state == MzMLParserState::InstrumentConfiguration {
                     let ic = self.instrument_configurations.last_mut().unwrap();
@@ -1571,7 +1566,10 @@ impl FileMetadataBuilder<'_> {
                     }
                 }
             }
-            &_ => {}
+            // Any other element starts and ends here, such as `<software id="..." version="..."/>`
+            _ => {
+                self.start_element(event, state)?;
+            }
         }
         Ok(state)
     }
