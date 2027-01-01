@@ -1,5 +1,11 @@
 use std::{
-    collections::HashMap, convert::TryInto, fs, io::{self, BufReader, Read, Seek, SeekFrom}, marker::PhantomData, mem, ops::{Deref, DerefMut},
+    collections::HashMap,
+    convert::TryInto,
+    fs,
+    io::{self, BufReader, Read, Seek, SeekFrom},
+    marker::PhantomData,
+    mem,
+    ops::{Deref, DerefMut},
 };
 
 use encoding_rs::mem::decode_latin1;
@@ -9,7 +15,10 @@ use mzdata_param::curie;
 use mzdata_spectrum::{ActivationBuilder, IsolationWindowBuilder};
 use mzpeaks::{CentroidLike, CentroidPeak, DeconvolutedPeak};
 use quick_xml::{
-    Error as XMLError, Reader, XmlVersion, errors::IllFormedError, escape::escape, events::{BytesEnd, BytesStart, BytesText, Event},
+    errors::IllFormedError,
+    escape::escape,
+    events::{BytesEnd, BytesStart, BytesText, Event},
+    Error as XMLError, Reader, XmlVersion,
 };
 use thiserror::Error;
 
@@ -21,8 +30,8 @@ use crate::{
         Generic3DIonMobilityFrameSource, IntoIonMobilityFrameSource,
     },
     meta::{
-        DataProcessing, FileDescription, InstrumentConfiguration,
-        MSDataFileMetadata, MassSpectrometryRun, Sample, ScanSettings, Software,
+        DataProcessing, FileDescription, InstrumentConfiguration, MSDataFileMetadata,
+        MassSpectrometryRun, Sample, ScanSettings, Software,
     },
     params::{Param, ParamList, Unit},
     prelude::{ParamLike, *},
@@ -678,7 +687,7 @@ impl<C: CentroidLike, D: DeconvolutedCentroidLike> Default for MzMLSpectrumBuild
             centroid_type: PhantomData,
             deconvoluted_type: PhantomData,
             activation_builder: Default::default(),
-            isolation_window_builder: Default::default()
+            isolation_window_builder: Default::default(),
         }
     }
 }
@@ -1447,8 +1456,8 @@ impl<C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFro
                     mem::swap(&mut self.activation_builder, &mut tmp);
                     let activation = tmp.build()?;
                     self.precursor_mut().activation = activation;
-                    return Ok(MzMLParserState::Precursor)
-                },
+                    return Ok(MzMLParserState::Precursor);
+                }
                 MzMLParserState::BinaryDataArrayList => {
                     return Ok(MzMLParserState::Spectrum);
                 }
@@ -1583,17 +1592,32 @@ pub struct MzMLReaderType<
     deconvoluted_type: PhantomData<D>,
 }
 
-struct RestoreGuard<'a, R: Read + Seek, C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFromArrayMap> {
+struct RestoreGuard<
+    'a,
+    R: Read + Seek,
+    C: CentroidLike + BuildFromArrayMap,
+    D: DeconvolutedCentroidLike + BuildFromArrayMap,
+> {
     source: &'a mut MzMLReaderType<R, C, D>,
     s_state: MzMLParserState,
-    s_offset: u64
+    s_offset: u64,
 }
 
-impl<'a, R: Read + Seek, C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFromArrayMap> RestoreGuard<'a, R, C, D> {
+impl<
+        'a,
+        R: Read + Seek,
+        C: CentroidLike + BuildFromArrayMap,
+        D: DeconvolutedCentroidLike + BuildFromArrayMap,
+    > RestoreGuard<'a, R, C, D>
+{
     pub fn new(source: &'a mut MzMLReaderType<R, C, D>) -> io::Result<Self> {
         let s_offset = source.stream_position()?;
         let s_state = source.state;
-        Ok(Self { source, s_offset, s_state })
+        Ok(Self {
+            source,
+            s_offset,
+            s_state,
+        })
     }
 
     /// Run a function `f` that takes a mutable reference to the inner type that returns
@@ -1603,13 +1627,25 @@ impl<'a, R: Read + Seek, C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCen
     }
 }
 
-impl<'a, R: Read + Seek, C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFromArrayMap> DerefMut for RestoreGuard<'a, R, C, D> {
+impl<
+        'a,
+        R: Read + Seek,
+        C: CentroidLike + BuildFromArrayMap,
+        D: DeconvolutedCentroidLike + BuildFromArrayMap,
+    > DerefMut for RestoreGuard<'a, R, C, D>
+{
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.source
     }
 }
 
-impl<'a, R: Read + Seek, C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFromArrayMap> Deref for RestoreGuard<'a, R, C, D> {
+impl<
+        'a,
+        R: Read + Seek,
+        C: CentroidLike + BuildFromArrayMap,
+        D: DeconvolutedCentroidLike + BuildFromArrayMap,
+    > Deref for RestoreGuard<'a, R, C, D>
+{
     type Target = MzMLReaderType<R, C, D>;
 
     fn deref(&self) -> &Self::Target {
@@ -1617,7 +1653,13 @@ impl<'a, R: Read + Seek, C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCen
     }
 }
 
-impl<'a, R: Read + Seek, C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFromArrayMap> Drop for RestoreGuard<'_, R, C, D> {
+impl<
+        'a,
+        R: Read + Seek,
+        C: CentroidLike + BuildFromArrayMap,
+        D: DeconvolutedCentroidLike + BuildFromArrayMap,
+    > Drop for RestoreGuard<'_, R, C, D>
+{
     fn drop(&mut self) {
         if let Err(e) = self.source.seek(SeekFrom::Start(self.s_offset)) {
             log::error!("Failed to reset stream position of mzML reader during reset guard: {e}")
@@ -1963,11 +2005,14 @@ impl<
                             log::trace!("Expected element {expected}, found {_found}");
                         }
                     }
-                    XMLError::IllFormed(IllFormedError::UnmatchedEndTag(tag)) if (tag == "chromatogramList" || tag == "spectrumList") => {
+                    XMLError::IllFormed(IllFormedError::UnmatchedEndTag(tag))
+                        if (tag == "chromatogramList" || tag == "spectrumList") =>
+                    {
                         // log::error!("list tag found in state {0}", self.state);
                         self.state = MzMLParserState::ParserError;
                         if tag.starts_with("chrom") {
-                            self.error = Some(Box::new(MzMLParserError::SectionOver("chromatogram")))
+                            self.error =
+                                Some(Box::new(MzMLParserError::SectionOver("chromatogram")))
                         } else {
                             self.error = Some(Box::new(MzMLParserError::SectionOver("spectrum")))
                         }
@@ -2225,7 +2270,9 @@ impl<
         let offset = self.chromatogram_index.get(id)?;
         RestoreGuard::new(self).ok()?.then(|this| {
             this.seek(SeekFrom::Start(offset))
-                .inspect_err(|e| log::error!("Failed to seek to chromatogram {id} at offset {offset}: {e}"))
+                .inspect_err(|e| {
+                    log::error!("Failed to seek to chromatogram {id} at offset {offset}: {e}")
+                })
                 .ok()?;
             debug_assert!(
                 this.check_stream("chromatogram").unwrap(),
@@ -2239,8 +2286,11 @@ impl<
     pub fn get_chromatogram_by_index(&mut self, index: usize) -> Option<Chromatogram> {
         let result = RestoreGuard::new(self).ok()?.then(|guard| {
             let (_key, offset) = guard.chromatogram_index.get_index(index)?;
-            guard.seek(SeekFrom::Start(offset))
-                .inspect_err(|e| log::error!("Failed to seek to chromatogram {index} at offset {offset}: {e}"))
+            guard
+                .seek(SeekFrom::Start(offset))
+                .inspect_err(|e| {
+                    log::error!("Failed to seek to chromatogram {index} at offset {offset}: {e}")
+                })
                 .ok()?;
             debug_assert!(
                 guard.check_stream("chromatogram").unwrap(),
@@ -2364,7 +2414,9 @@ impl<
         let offset = self.spectrum_index.get(id)?;
         RestoreGuard::new(self).ok()?.then(|this| {
             this.seek(SeekFrom::Start(offset))
-                .map_err(|e| log::error!("Failed to retrieve spectrum {id} from offset {offset}: {e}"))
+                .map_err(|e| {
+                    log::error!("Failed to retrieve spectrum {id} from offset {offset}: {e}")
+                })
                 .ok()?;
             debug_assert!(
                 this.check_stream("spectrum").unwrap(),
@@ -2380,7 +2432,9 @@ impl<
         let (_id, offset) = self.spectrum_index.get_index(index)?;
         RestoreGuard::new(self).ok()?.then(|this| {
             this.seek(SeekFrom::Start(offset))
-                .map_err(|e| log::error!("Failed to retrieve spectrum {index} from offset {offset}: {e}"))
+                .map_err(|e| {
+                    log::error!("Failed to retrieve spectrum {index} from offset {offset}: {e}")
+                })
                 .ok()?;
             debug_assert!(
                 this.check_stream("spectrum").unwrap(),
@@ -2432,7 +2486,7 @@ impl<
                 Ok(_) => {
                     self.state = MzMLParserState::Resume;
                     Ok(self)
-                },
+                }
                 Err(err) => Err(SpectrumAccessError::IOError(Some(err))),
             },
             None => Err(SpectrumAccessError::SpectrumIdNotFound(id.to_string())),
@@ -2445,7 +2499,7 @@ impl<
                 Ok(_) => {
                     self.state = MzMLParserState::Resume;
                     Ok(self)
-                },
+                }
                 Err(err) => Err(SpectrumAccessError::IOError(Some(err))),
             },
             None => Err(SpectrumAccessError::SpectrumIndexNotFound(index)),
@@ -2458,7 +2512,7 @@ impl<
                 Ok(_) => {
                     self.state = MzMLParserState::Resume;
                     Ok(self)
-                },
+                }
                 Err(err) => Err(SpectrumAccessError::IOError(Some(err))),
             },
             None => Err(SpectrumAccessError::SpectrumNotFound),
@@ -3131,7 +3185,9 @@ mod test {
         // now exhaust the reader
         reader.reset();
         let mut i = 0;
-        while let Some(_) = reader.next() { i += 1 }
+        while let Some(_) = reader.next() {
+            i += 1
+        }
         // jump the reader back to the beginning and re-traverse it.
         let reread_count = reader.start_from_index(0)?.count();
 
@@ -3436,8 +3492,12 @@ mod test {
         let scans = &spectrum.acquisition().scans;
         assert_eq!(scans.len(), 2);
         assert_eq!(scans[0], expected.next().unwrap().acquisition().scans[0]);
-        assert_eq!(scans[1].spectrum_reference.as_deref(), Some("frame=2 scan=648"));
+        assert_eq!(
+            scans[1].spectrum_reference.as_deref(),
+            Some("frame=2 scan=648")
+        );
         assert_eq!(reader.count(), 47);
+    }
 
     #[test]
     fn test_older_unit_name() {
@@ -3467,8 +3527,7 @@ mod test {
             start..text.find(to).unwrap() + to.len()
         };
         let unindexed = &text[between("<mzML ", "</mzML>")];
-        let no_spectra =
-            unindexed.replace(&text[between("<spectrumList ", "</spectrumList>")], "");
+        let no_spectra = unindexed.replace(&text[between("<spectrumList ", "</spectrumList>")], "");
 
         let mut reference = MzMLReader::open_path("test/data/small.mzML")?;
         let expected = reference.get_chromatogram_by_id("TIC").unwrap();
@@ -3818,7 +3877,11 @@ mod test {
                 ArrayType::DeconvolutedInverseReducedIonMobilityArray,
                 Unit::VoltSecondPerSquareCentimeter,
             ),
-            (1000820, ArrayType::FlowRateArray, Unit::MicrolitersPerMinute),
+            (
+                1000820,
+                ArrayType::FlowRateArray,
+                Unit::MicrolitersPerMinute,
+            ),
             (1000821, ArrayType::PressureArray, Unit::Pascal),
             (1000822, ArrayType::TemperatureArray, Unit::Celsius),
             (1002529, ArrayType::ResolutionArray, Unit::Unknown),
@@ -3889,7 +3952,12 @@ mod test {
         builder
             .fill_param_into(param.into(), MzMLParserState::IsolationWindow)
             .unwrap();
-        builder.end_element(&BytesEnd::new("isolationWindow"), MzMLParserState::IsolationWindow).unwrap();
+        builder
+            .end_element(
+                &BytesEnd::new("isolationWindow"),
+                MzMLParserState::IsolationWindow,
+            )
+            .unwrap();
         assert_eq!(builder.isolation_window_mut().target, 50.0);
         assert_eq!(builder.isolation_window_mut().unit(), Unit::MZ);
 
@@ -3903,7 +3971,12 @@ mod test {
         builder
             .fill_param_into(param.into(), MzMLParserState::IsolationWindow)
             .unwrap();
-        builder.end_element(&BytesEnd::new("isolationWindow"), MzMLParserState::IsolationWindow).unwrap();
+        builder
+            .end_element(
+                &BytesEnd::new("isolationWindow"),
+                MzMLParserState::IsolationWindow,
+            )
+            .unwrap();
         assert_eq!(builder.isolation_window_mut().lower_bound, 48.0);
         let param = ControlledVocabulary::MS.const_param(
             "isolation window upper limit",
@@ -3914,10 +3987,14 @@ mod test {
         builder
             .fill_param_into(param.into(), MzMLParserState::IsolationWindow)
             .unwrap();
-        builder.end_element(&BytesEnd::new("isolationWindow"), MzMLParserState::IsolationWindow).unwrap();
+        builder
+            .end_element(
+                &BytesEnd::new("isolationWindow"),
+                MzMLParserState::IsolationWindow,
+            )
+            .unwrap();
         assert_eq!(builder.isolation_window_mut().upper_bound, 52.0);
     }
-
 
     #[test]
     fn interleave_iterator_and_offset() -> io::Result<()> {
@@ -3930,18 +4007,17 @@ mod test {
 
         Ok(())
     }
-}
 
-#[cfg(test)]
-mod isolation_window_offset_order {
-    use super::*;
-    use crate::spectrum::IsolationWindowState;
-    use std::io;
+    #[cfg(test)]
+    mod isolation_window_offset_order {
+        use super::*;
+        use crate::spectrum::IsolationWindowState;
+        use std::io;
 
-    // ProteoWizard's Waters writer lists both offsets BEFORE the target m/z. The second offset
-    // used to be dropped while the window sat in the `Offset` state, so the lower bound came out
-    // as `target - 0`.
-    const MZML: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+        // ProteoWizard's Waters writer lists both offsets BEFORE the target m/z. The second offset
+        // used to be dropped while the window sat in the `Offset` state, so the lower bound came out
+        // as `target - 0`.
+        const MZML: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <mzML xmlns="http://psi.hupo.org/ms/mzml" id="iw" version="1.1.0">
   <cvList count="1"><cv id="MS" fullName="PSI-MS" version="4.1.0" URI="https://raw.githubusercontent.com/HUPO-PSI/psi-ms-CV/master/psi-ms.obo"/></cvList>
   <fileDescription><fileContent><cvParam cvRef="MS" accession="MS:1000580" name="MSn spectrum" value=""/></fileContent></fileDescription>
@@ -3972,23 +4048,24 @@ mod isolation_window_offset_order {
   </run>
 </mzML>"#;
 
-    #[test]
-    fn both_offsets_survive_when_listed_before_the_target() {
-        let reader = MzMLReader::new(io::Cursor::new(MZML.as_bytes()));
-        let windows: Vec<IsolationWindow> = reader
-            .map(|s| s.precursor().expect("precursor").isolation_window.clone())
-            .collect();
-        assert_eq!(windows.len(), 2);
-        for w in windows {
-            assert!(
-                matches!(w.flags, IsolationWindowState::Complete),
-                "{:?}",
-                w.flags
-            );
-            assert_eq!(
-                (w.target, w.lower_bound, w.upper_bound),
-                (500.0, 498.0, 503.0)
-            );
+        #[test]
+        fn both_offsets_survive_when_listed_before_the_target() {
+            let reader = MzMLReader::new(io::Cursor::new(MZML.as_bytes()));
+            let windows: Vec<IsolationWindow> = reader
+                .map(|s| s.precursor().expect("precursor").isolation_window.clone())
+                .collect();
+            assert_eq!(windows.len(), 2);
+            for w in windows {
+                assert!(
+                    matches!(w.flags, IsolationWindowState::Complete),
+                    "{:?}",
+                    w.flags
+                );
+                assert_eq!(
+                    (w.target, w.lower_bound, w.upper_bound),
+                    (500.0, 498.0, 503.0)
+                );
+            }
         }
     }
 }

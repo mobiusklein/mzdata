@@ -1185,6 +1185,7 @@ mod test {
         }
     }
 
+    #[cfg(feature = "async")]
     #[tokio::test]
     async fn test_empty_elements_with_end_tags() -> io::Result<()> {
         let text = with_end_tags(&fs::read_to_string("test/data/small.mzML").await?);
