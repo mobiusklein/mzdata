@@ -294,6 +294,7 @@ impl<
         let mut reader = Reader::from_reader(&mut self.handle);
         reader.config_mut().trim_text(true);
         accumulator.instrument_id_map = Some(&mut self.instrument_id_map);
+        accumulator.reference_param_groups = Some(&self.reference_param_groups);
         if let Some(val) = self.run.default_data_processing_id.as_ref() {
             accumulator.set_run_data_processing(Some(val.clone().into()));
         }
@@ -1243,6 +1244,31 @@ mod test {
         }
         assert_eq!(n, 48);
         Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_param_group_in_spectra() {
+        let polarity = r#"<cvParam cvRef="MS" accession="MS:1000130" name="positive scan" value=""/>"#;
+        let text = std::fs::read_to_string("test/data/small.mzML").unwrap();
+        let (header, spectra) = text.split_once("<spectrumList ").unwrap();
+        let header = header.replacen(
+            "</referenceableParamGroup>",
+            &format!(
+                r#"</referenceableParamGroup><referenceableParamGroup id="polarity">{polarity}</referenceableParamGroup>"#
+            ),
+            1,
+        );
+        assert!(spectra.contains(polarity));
+        let spectra = spectra.replace(polarity, r#"<referenceableParamGroupRef ref="polarity"/>"#);
+        let text = format!("{header}<spectrumList {spectra}");
+
+        let mut expected = MzMLReader::open_path("test/data/small.mzML").await.unwrap();
+        let mut reader = MzMLReader::new(std::io::Cursor::new(&text)).await;
+        for _ in 0..48 {
+            let a = reader.read_next().await.unwrap();
+            let b = expected.read_next().await.unwrap();
+            assert_eq!(a.description(), b.description());
+        }
     }
 
     #[tokio::test]
