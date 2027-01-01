@@ -34,6 +34,7 @@ Loaded in addition to the root `CLAUDE.md`, which has the table of formats, feat
 - The sync and async readers for a format are separate implementations. Apply parsing fixes to both `reader.rs` and `async_reader.rs`, or put the code in `reading_shared.rs`.
 - The imzML and mzMLb readers wrap `MzMLSpectrumBuilder`. Changes to it, `MzMLSAX` or `SpectrumBuilding` affect all three formats. Test with `imzml` and `mzmlb` enabled.
 - `mzml/writer.rs` and `mzmlb/writer.rs` each define their own XML helper macros and writing logic.
+- mzMLb support is deprecated and will not be updated. Do not extend it for new array types or features; its writer panics on array types it does not list.
 - mzMLb has no `reinterpret`; the dispatcher returns `ReinterpretPeakTypesError` for it.
 - `thermo` panics on an unrecognized instrument model unless `MZDATA_IGNORE_UNKNOWN_INSTRUMENT` is `ignore` or `silent`. It needs a .NET 8 runtime.
 - `thermo/reader.rs` has a `sealed` module (real) and a `stub` module (feature `doc-only`). Keep their public signatures in step.

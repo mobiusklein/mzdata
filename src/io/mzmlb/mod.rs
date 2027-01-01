@@ -6,6 +6,10 @@
 //!
 //! **Requires the `mzmlb` feature**
 //!
+//! **NOTE**: mzMLb support is deprecated and will not be updated. Array types added to
+//! [`ArrayType`](crate::spectrum::bindata::ArrayType) are not supported by the writer, which panics
+//! on array types that it does not recognize.
+//!
 //! The mzMLb format embeds a variant of the mzML format within an HDF5 file, storing
 //! the spectrum metadata in XML and data arrays in separate datasets in the same file.
 //!
