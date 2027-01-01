@@ -1,10 +1,5 @@
 use std::{
-    collections::HashMap,
-    convert::TryInto,
-    fs,
-    io::{self, BufReader, Read, Seek, SeekFrom},
-    marker::PhantomData,
-    mem,
+    collections::HashMap, convert::TryInto, fs, io::{self, BufReader, Read, Seek, SeekFrom}, marker::PhantomData, mem, ops::{Deref, DerefMut},
 };
 
 use encoding_rs::mem::decode_latin1;
@@ -1576,6 +1571,49 @@ pub struct MzMLReaderType<
     deconvoluted_type: PhantomData<D>,
 }
 
+struct RestoreGuard<'a, R: Read + Seek, C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFromArrayMap> {
+    source: &'a mut MzMLReaderType<R, C, D>,
+    s_state: MzMLParserState,
+    s_offset: u64
+}
+
+impl<'a, R: Read + Seek, C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFromArrayMap> RestoreGuard<'a, R, C, D> {
+    pub fn new(source: &'a mut MzMLReaderType<R, C, D>) -> io::Result<Self> {
+        let s_offset = source.stream_position()?;
+        let s_state = source.state;
+        Ok(Self { source, s_offset, s_state })
+    }
+
+    /// Run a function `f` that takes a mutable reference to the inner type that returns
+    /// a value of type `U` that consumes the guard
+    pub fn then<U>(self, f: impl FnOnce(&mut MzMLReaderType<R, C, D>) -> U) -> U {
+        f(self.source)
+    }
+}
+
+impl<'a, R: Read + Seek, C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFromArrayMap> DerefMut for RestoreGuard<'a, R, C, D> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.source
+    }
+}
+
+impl<'a, R: Read + Seek, C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFromArrayMap> Deref for RestoreGuard<'a, R, C, D> {
+    type Target = MzMLReaderType<R, C, D>;
+
+    fn deref(&self) -> &Self::Target {
+        self.source
+    }
+}
+
+impl<'a, R: Read + Seek, C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFromArrayMap> Drop for RestoreGuard<'_, R, C, D> {
+    fn drop(&mut self) {
+        if let Err(e) = self.source.seek(SeekFrom::Start(self.s_offset)) {
+            log::error!("Failed to reset stream position of mzML reader during reset guard: {e}")
+        }
+        self.source.state = self.s_state;
+    }
+}
+
 impl<
         R: Read + Seek,
         C: CentroidLike + BuildFromArrayMap,
@@ -2161,40 +2199,33 @@ impl<
 
     pub fn get_chromatogram_by_id(&mut self, id: &str) -> Option<Chromatogram> {
         let offset = self.chromatogram_index.get(id)?;
-        let start = self
-            .handle
-            .stream_position()
-            .expect("Failed to save checkpoint");
-        self.seek(SeekFrom::Start(offset))
-            .expect("Failed to move seek to offset");
-        debug_assert!(
-            self.check_stream("chromatogram").unwrap(),
-            "The next XML tag was not `chromatogram`"
-        );
-        self.state = MzMLParserState::Resume;
-        let result = self._read_next_chromatogram();
-        self.seek(SeekFrom::Start(start))
-            .expect("Failed to restore offset");
-        result.ok()
+        RestoreGuard::new(self).ok()?.then(|this| {
+            this.seek(SeekFrom::Start(offset))
+                .inspect_err(|e| log::error!("Failed to seek to chromatogram {id} at offset {offset}: {e}"))
+                .ok()?;
+            debug_assert!(
+                this.check_stream("chromatogram").unwrap(),
+                "The next XML tag was not `chromatogram`"
+            );
+            this.state = MzMLParserState::Resume;
+            this._read_next_chromatogram().ok()
+        })
     }
 
     pub fn get_chromatogram_by_index(&mut self, index: usize) -> Option<Chromatogram> {
-        let (_key, offset) = self.chromatogram_index.get_index(index)?;
-        let start = self
-            .handle
-            .stream_position()
-            .expect("Failed to save checkpoint");
-        self.seek(SeekFrom::Start(offset))
-            .expect("Failed to move seek to offset");
-        debug_assert!(
-            self.check_stream("chromatogram").unwrap(),
-            "The next XML tag was not `chromatogram`"
-        );
-        self.state = MzMLParserState::Resume;
-        let result = self._read_next_chromatogram();
-        self.seek(SeekFrom::Start(start))
-            .expect("Failed to restore offset");
-        result.ok()
+        let result = RestoreGuard::new(self).ok()?.then(|guard| {
+            let (_key, offset) = guard.chromatogram_index.get_index(index)?;
+            guard.seek(SeekFrom::Start(offset))
+                .inspect_err(|e| log::error!("Failed to seek to chromatogram {index} at offset {offset}: {e}"))
+                .ok()?;
+            debug_assert!(
+                guard.check_stream("chromatogram").unwrap(),
+                "The next XML tag was not `chromatogram`"
+            );
+            guard.state = MzMLParserState::Resume;
+            guard._read_next_chromatogram().ok()
+        });
+        result
     }
 
     pub fn iter_chromatograms(&mut self) -> ChromatogramIter<'_, R, C, D> {
@@ -2307,41 +2338,33 @@ impl<
     /// Retrieve a spectrum by it's native ID
     fn get_spectrum_by_id(&mut self, id: &str) -> Option<MultiLayerSpectrum<C, D>> {
         let offset = self.spectrum_index.get(id)?;
-        let start = self
-            .handle
-            .stream_position()
-            .expect("Failed to save checkpoint");
-        self.seek(SeekFrom::Start(offset))
-            .expect("Failed to move seek to offset");
-        debug_assert!(
-            self.check_stream("spectrum").unwrap(),
-            "The next XML tag was not `spectrum`"
-        );
-        self.state = MzMLParserState::Resume;
-        let result = self.read_next();
-        self.seek(SeekFrom::Start(start))
-            .expect("Failed to restore offset");
-        result
+        RestoreGuard::new(self).ok()?.then(|this| {
+            this.seek(SeekFrom::Start(offset))
+                .map_err(|e| log::error!("Failed to retrieve spectrum {id} from offset {offset}: {e}"))
+                .ok()?;
+            debug_assert!(
+                this.check_stream("spectrum").unwrap(),
+                "The next XML tag was not `spectrum`"
+            );
+            this.state = MzMLParserState::Resume;
+            this.read_next()
+        })
     }
 
     /// Retrieve a spectrum by it's integer index
     fn get_spectrum_by_index(&mut self, index: usize) -> Option<MultiLayerSpectrum<C, D>> {
         let (_id, offset) = self.spectrum_index.get_index(index)?;
-        let byte_offset = offset;
-        let start = self
-            .handle
-            .stream_position()
-            .expect("Failed to save checkpoint");
-        self.seek(SeekFrom::Start(byte_offset)).ok()?;
-        debug_assert!(
-            self.check_stream("spectrum").unwrap(),
-            "The next XML tag was not `spectrum`"
-        );
-        self.state = MzMLParserState::Resume;
-        let result = self.read_next();
-        self.seek(SeekFrom::Start(start))
-            .expect("Failed to restore offset");
-        result
+        RestoreGuard::new(self).ok()?.then(|this| {
+            this.seek(SeekFrom::Start(offset))
+                .map_err(|e| log::error!("Failed to retrieve spectrum {index} from offset {offset}: {e}"))
+                .ok()?;
+            debug_assert!(
+                this.check_stream("spectrum").unwrap(),
+                "The next XML tag was not `spectrum`"
+            );
+            this.state = MzMLParserState::Resume;
+            this.read_next()
+        })
     }
 
     /// Return the data stream to the beginning
@@ -2382,7 +2405,10 @@ impl<
     fn start_from_id(&mut self, id: &str) -> Result<&mut Self, SpectrumAccessError> {
         match self._offset_of_id(id) {
             Some(offset) => match self.seek(SeekFrom::Start(offset)) {
-                Ok(_) => Ok(self),
+                Ok(_) => {
+                    self.state = MzMLParserState::Resume;
+                    Ok(self)
+                },
                 Err(err) => Err(SpectrumAccessError::IOError(Some(err))),
             },
             None => Err(SpectrumAccessError::SpectrumIdNotFound(id.to_string())),
@@ -2392,7 +2418,10 @@ impl<
     fn start_from_index(&mut self, index: usize) -> Result<&mut Self, SpectrumAccessError> {
         match self._offset_of_index(index) {
             Some(offset) => match self.seek(SeekFrom::Start(offset)) {
-                Ok(_) => Ok(self),
+                Ok(_) => {
+                    self.state = MzMLParserState::Resume;
+                    Ok(self)
+                },
                 Err(err) => Err(SpectrumAccessError::IOError(Some(err))),
             },
             None => Err(SpectrumAccessError::SpectrumIndexNotFound(index)),
@@ -2402,7 +2431,10 @@ impl<
     fn start_from_time(&mut self, time: f64) -> Result<&mut Self, SpectrumAccessError> {
         match self._offset_of_time(time) {
             Some(offset) => match self.seek(SeekFrom::Start(offset)) {
-                Ok(_) => Ok(self),
+                Ok(_) => {
+                    self.state = MzMLParserState::Resume;
+                    Ok(self)
+                },
                 Err(err) => Err(SpectrumAccessError::IOError(Some(err))),
             },
             None => Err(SpectrumAccessError::SpectrumNotFound),
@@ -3720,6 +3752,19 @@ mod test {
             .fill_param_into(param.into(), MzMLParserState::IsolationWindow)
             .unwrap();
         assert_eq!(builder.isolation_window_mut().upper_bound, 52.0);
+    }
+
+
+    #[test]
+    fn interleave_iterator_and_offset() -> io::Result<()> {
+        let path = path::Path::new("./test/data/small.mzML");
+        let mut reader = MzMLReader::open_path(path)?;
+
+        let _s1 = reader.next().unwrap();
+        let _c1 = reader.get_chromatogram_by_index(0).unwrap();
+        let _s2 = reader.next().unwrap();
+
+        Ok(())
     }
 }
 

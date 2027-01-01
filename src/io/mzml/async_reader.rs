@@ -852,6 +852,7 @@ impl<
     /// Retrieve a spectrum by it's native ID
     pub async fn get_spectrum_by_id(&mut self, id: &str) -> Option<MultiLayerSpectrum<C, D>> {
         let offset = self.spectrum_index.get(id)?;
+        let state = self.state;
         let start = self
             .handle
             .stream_position()
@@ -867,6 +868,7 @@ impl<
             .seek(SeekFrom::Start(start))
             .await
             .expect("Failed to restore offset");
+        self.state = state;
         result
     }
 
@@ -877,6 +879,7 @@ impl<
     ) -> Option<MultiLayerSpectrum<C, D>> {
         let (_id, offset) = self.spectrum_index.get_index(index)?;
         let byte_offset = offset;
+        let state = self.state;
         let start = self
             .handle
             .stream_position()
@@ -889,6 +892,7 @@ impl<
             .seek(SeekFrom::Start(start))
             .await
             .expect("Failed to restore offset");
+        self.state = state;
         result
     }
 
@@ -903,6 +907,7 @@ impl<
 
     pub async fn get_chromatogram_by_id(&mut self, id: &str) -> Option<Chromatogram> {
         let offset = self.chromatogram_index.get(id)?;
+        let state = self.state;
         let start = self
             .handle
             .stream_position()
@@ -922,6 +927,7 @@ impl<
             .seek(SeekFrom::Start(start))
             .await
             .expect("Failed to restore offset");
+        self.state = state;
         if let Ok(chrom) = result {
             Some(chrom)
         } else {
@@ -936,6 +942,7 @@ impl<
             .stream_position()
             .await
             .expect("Failed to save checkpoint");
+        let state = self.state;
         self.handle
             .seek(SeekFrom::Start(offset))
             .await
@@ -950,6 +957,7 @@ impl<
             .seek(SeekFrom::Start(start))
             .await
             .expect("Failed to restore offset");
+        self.state = state;
         if let Ok(chrom) = result {
             Some(chrom)
         } else {
@@ -1069,6 +1077,7 @@ impl<
             .seek(SeekFrom::Start(idx))
             .await
             .map_err(|e| SpectrumAccessError::IOError(Some(e)))?;
+        self.state = MzMLParserState::Resume;
         Ok(self)
     }
 
@@ -1082,6 +1091,7 @@ impl<
             .seek(SeekFrom::Start(idx))
             .await
             .map_err(|e| SpectrumAccessError::IOError(Some(e)))?;
+        self.state = MzMLParserState::Resume;
         Ok(self)
     }
 
@@ -1095,6 +1105,7 @@ impl<
             .seek(SeekFrom::Start(idx))
             .await
             .map_err(|e| SpectrumAccessError::IOError(Some(e)))?;
+        self.state = MzMLParserState::Resume;
         Ok(self)
     }
 }
