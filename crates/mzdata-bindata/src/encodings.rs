@@ -651,8 +651,25 @@ pub enum ArrayType {
     PressureArray,
     /// A data array of temperature measurements.
     TemperatureArray,
-    /// A data array of flow rate measurements.
+    /// A data array of flow rate measurements. The default unit is [`Unit::MicrolitersPerMinute`].
     FlowRateArray,
+    /// A data array of electric potential measurements. The default unit is [`Unit::Volt`].
+    VoltageArray,
+    /// A data array of electric current measurements. The default unit is [`Unit::Ampere`].
+    ElectricCurrentArray,
+    /// A data array of solvent gradient values, each the percentage of the pump flow delivered
+    /// by one solvent channel (such as %B). The default unit is [`Unit::Percent`].
+    SolventGradientArray,
+    /// A data array of the per-peak flags of Thermo Fisher Scientific acquisition software. Each value
+    /// is the sum of the bit values of the flags set on the peak, or 0 for none:
+    ///
+    /// - 1: saturated
+    /// - 2: fragmented
+    /// - 4: merged
+    /// - 8: exception
+    /// - 16: reference
+    /// - 32: modified
+    ThermoPeakFlagsArray,
 
     /// A data array that is not covered by any of the existing types, but given a distinct name.
     /// This is used for user- or application-defined arrays.
@@ -672,7 +689,8 @@ impl ArrayType {
     /// `mzdata` type expectations.
     ///
     /// By default, the m/z array is encoded using `Float64`,
-    /// the charge state array is encoded using `Int32`, and
+    /// the charge state and Thermo peak flags arrays are encoded using `Int32`,
+    /// the index array is encoded using `Int64`, and
     /// all other arrays are encoded using `Float32`.
     ///
     /// # Examples
@@ -687,7 +705,7 @@ impl ArrayType {
         match self {
             ArrayType::MZArray => BinaryDataArrayType::Float64,
             ArrayType::IntensityArray => BinaryDataArrayType::Float32,
-            ArrayType::ChargeArray => BinaryDataArrayType::Int32,
+            ArrayType::ChargeArray | ArrayType::ThermoPeakFlagsArray => BinaryDataArrayType::Int32,
             ArrayType::IndexArray => BinaryDataArrayType::Int64,
             _ => BinaryDataArrayType::Float32,
         }
@@ -767,8 +785,12 @@ impl ArrayType {
             Self::MZArray | Self::ScanningQuadrupolePositionLowerBoundMZ | Self::ScanningQuadrupolePositionUpperBoundMZ => Unit::MZ,
             Self::IntensityArray => Unit::DetectorCounts,
             Self::WavelengthArray => Unit::Nanometer,
-            Self::TimeArray | Self::FlowRateArray => Unit::Minute,
+            Self::TimeArray => Unit::Minute,
+            Self::FlowRateArray => Unit::MicrolitersPerMinute,
             Self::PressureArray => Unit::Pascal,
+            Self::VoltageArray => Unit::Volt,
+            Self::ElectricCurrentArray => Unit::Ampere,
+            Self::SolventGradientArray => Unit::Percent,
             Self::RawDriftTimeArray | Self::MeanDriftTimeArray | Self::DeconvolutedDriftTimeArray => Unit::Millisecond,
             Self::RawInverseReducedIonMobilityArray | Self::MeanInverseReducedIonMobilityArray | Self::DeconvolutedInverseReducedIonMobilityArray => Unit::VoltSecondPerSquareCentimeter,
             _ => return None
@@ -1034,6 +1056,10 @@ impl ArrayType {
             ArrayType::PressureArray => CV.const_param_ident_unit("pressure array", 1000821, self.preferred_unit().unwrap()),
             ArrayType::TemperatureArray => CV.const_param_ident("temperature array", 1000822),
             ArrayType::FlowRateArray => CV.const_param_ident_unit("flow rate array", 1000820, self.preferred_unit().unwrap()),
+            ArrayType::VoltageArray => CV.const_param_ident_unit("voltage array", 1004073, self.preferred_unit().unwrap()),
+            ArrayType::ElectricCurrentArray => CV.const_param_ident_unit("electric current array", 1004075, self.preferred_unit().unwrap()),
+            ArrayType::SolventGradientArray => CV.const_param_ident_unit("solvent gradient array", 1004077, self.preferred_unit().unwrap()),
+            ArrayType::ThermoPeakFlagsArray => CV.const_param_ident("Thermo peak flags array", 1004079),
             ArrayType::ScanningQuadrupolePositionLowerBoundMZ => {
                 let mut p = CV.const_param_ident("scanning quadrupole position lower bound m/z array", 1003157);
                 p.unit = self.preferred_unit().unwrap();
@@ -1139,6 +1165,14 @@ impl ArrayType {
             Self::TemperatureArray
         } else if x == Self::FlowRateArray.as_param_const().curie().unwrap() {
             Self::FlowRateArray
+        } else if x == Self::VoltageArray.as_param_const().curie().unwrap() {
+            Self::VoltageArray
+        } else if x == Self::ElectricCurrentArray.as_param_const().curie().unwrap() {
+            Self::ElectricCurrentArray
+        } else if x == Self::SolventGradientArray.as_param_const().curie().unwrap() {
+            Self::SolventGradientArray
+        } else if x == Self::ThermoPeakFlagsArray.as_param_const().curie().unwrap() {
+            Self::ThermoPeakFlagsArray
         } else if x == Self::ScanningQuadrupolePositionLowerBoundMZ.as_param_const().curie().unwrap() {
             Self::ScanningQuadrupolePositionLowerBoundMZ
         } else if x == Self::ScanningQuadrupolePositionUpperBoundMZ.as_param_const().curie().unwrap() {
@@ -1870,10 +1904,18 @@ mod test {
             ArrayType::MeanIonMobilityArray,
             ArrayType::RawIonMobilityArray,
             ArrayType::DeconvolutedIonMobilityArray,
+            ArrayType::VoltageArray,
+            ArrayType::ElectricCurrentArray,
+            ArrayType::SolventGradientArray,
+            ArrayType::ThermoPeakFlagsArray,
         ];
 
         for at in array_types {
-            assert_eq!(at.as_param_const().name, at.as_param(None).name)
+            assert_eq!(at.as_param_const().name, at.as_param(None).name);
+            assert_eq!(
+                ArrayType::from_accession(at.as_param_const().curie().unwrap()),
+                Some(at)
+            );
         }
     }
 

@@ -5,15 +5,17 @@ use std::{
     io::{self, BufReader, Read, Seek, SeekFrom},
     marker::PhantomData,
     mem,
+    ops::{Deref, DerefMut},
 };
 
 use encoding_rs::mem::decode_latin1;
 use log::{debug, trace, warn};
 
 use mzdata_param::curie;
-use mzdata_spectrum::IsolationWindowBuilder;
+use mzdata_spectrum::{ActivationBuilder, IsolationWindowBuilder};
 use mzpeaks::{CentroidLike, CentroidPeak, DeconvolutedPeak};
 use quick_xml::{
+    errors::IllFormedError,
     escape::escape,
     events::{BytesEnd, BytesStart, BytesText, Event},
     Error as XMLError, Reader, XmlVersion,
@@ -22,14 +24,14 @@ use thiserror::Error;
 
 use crate::{
     io::{
-        mzml::reading_shared::{tag_to_state, ArrayTypesCollector},
+        mzml::reading_shared::{is_empty_element, tag_to_state, ArrayTypesCollector},
         traits::{ArrayTypeDiscovery, ReinterpretPeakTypesError},
         utils::DetailLevel,
         Generic3DIonMobilityFrameSource, IntoIonMobilityFrameSource,
     },
     meta::{
-        DataProcessing, DissociationEnergyTerm, FileDescription, InstrumentConfiguration,
-        MSDataFileMetadata, MassSpectrometryRun, Sample, ScanSettings, Software,
+        DataProcessing, FileDescription, InstrumentConfiguration, MSDataFileMetadata,
+        MassSpectrometryRun, Sample, ScanSettings, Software,
     },
     params::{Param, ParamList, Unit},
     prelude::{ParamLike, *},
@@ -66,6 +68,8 @@ pub trait SpectrumBuilding<'a, C: CentroidLike, D: DeconvolutedCentroidLike, S: 
 {
     /// Get the last isolation window being constructed
     fn isolation_window_mut(&mut self) -> &mut IsolationWindow;
+
+    fn isolation_window_builder(&mut self) -> &mut IsolationWindowBuilder;
 
     fn new_product(&mut self) -> &mut Product;
     fn product_isolation_window_mut(&mut self) -> &mut IsolationWindow;
@@ -339,7 +343,7 @@ pub trait SpectrumBuilding<'a, C: CentroidLike, D: DeconvolutedCentroidLike, S: 
                     self.current_array_mut().unit = param.unit();
                 }
                 1003154 => {
-                    self.current_array_mut().name = ArrayType::DeconvolutedDriftTimeArray;
+                    self.current_array_mut().name = ArrayType::DeconvolutedIonMobilityArray;
                     self.current_array_mut().unit = param.unit();
                 }
                 1003155 => {
@@ -360,6 +364,46 @@ pub trait SpectrumBuilding<'a, C: CentroidLike, D: DeconvolutedCentroidLike, S: 
                 1003870 => {
                     self.current_array_mut().name = ArrayType::IndexArray;
                 }
+                1000820 => {
+                    self.current_array_mut().name = ArrayType::FlowRateArray;
+                    self.current_array_mut().unit = param.unit();
+                }
+                1000821 => {
+                    self.current_array_mut().name = ArrayType::PressureArray;
+                    self.current_array_mut().unit = param.unit();
+                }
+                1000822 => {
+                    self.current_array_mut().name = ArrayType::TemperatureArray;
+                    self.current_array_mut().unit = param.unit();
+                }
+                1002529 => {
+                    self.current_array_mut().name = ArrayType::ResolutionArray;
+                    self.current_array_mut().unit = param.unit();
+                }
+                1002530 => {
+                    self.current_array_mut().name = ArrayType::BaselineArray;
+                    self.current_array_mut().unit = param.unit();
+                }
+                1002893 => {
+                    self.current_array_mut().name = ArrayType::IonMobilityArray;
+                    self.current_array_mut().unit = param.unit();
+                }
+                1004073 => {
+                    self.current_array_mut().name = ArrayType::VoltageArray;
+                    self.current_array_mut().unit = param.unit();
+                }
+                1004075 => {
+                    self.current_array_mut().name = ArrayType::ElectricCurrentArray;
+                    self.current_array_mut().unit = param.unit();
+                }
+                1004077 => {
+                    self.current_array_mut().name = ArrayType::SolventGradientArray;
+                    self.current_array_mut().unit = param.unit();
+                }
+                1004079 => {
+                    self.current_array_mut().name = ArrayType::ThermoPeakFlagsArray;
+                    self.current_array_mut().unit = param.unit();
+                }
                 _ => {
                     self.current_array_mut().add_param(param.into());
                 }
@@ -373,15 +417,34 @@ pub trait SpectrumBuilding<'a, C: CentroidLike, D: DeconvolutedCentroidLike, S: 
     fn fill_selected_ion(&mut self, param: Param) -> Result<(), MzMLParserError> {
         match param.name.as_ref() {
             "selected ion m/z" => {
-                self.selected_ion_mut().mz = param.to_f64().map_err(|e| MzMLParserError::from_param_value_parse(e, MzMLParserState::SelectedIon, param.name(), param.value.to_string()))?;
+                self.selected_ion_mut().mz = param.to_f64().map_err(|e| {
+                    MzMLParserError::from_param_value_parse(
+                        e,
+                        MzMLParserState::SelectedIon,
+                        param.name(),
+                        param.value.to_string(),
+                    )
+                })?;
             }
             "peak intensity" => {
-                self.selected_ion_mut().intensity =
-                    param.to_f32().map_err(|e| MzMLParserError::from_param_value_parse(e, MzMLParserState::SelectedIon, param.name(), param.value.to_string()))?;
+                self.selected_ion_mut().intensity = param.to_f32().map_err(|e| {
+                    MzMLParserError::from_param_value_parse(
+                        e,
+                        MzMLParserState::SelectedIon,
+                        param.name(),
+                        param.value.to_string(),
+                    )
+                })?;
             }
             "charge state" => {
-                self.selected_ion_mut().charge =
-                    Some(param.to_i32().map_err(|e| MzMLParserError::from_param_value_parse(e, MzMLParserState::SelectedIon, param.name(), param.value.to_string()))?);
+                self.selected_ion_mut().charge = Some(param.to_i32().map_err(|e| {
+                    MzMLParserError::from_param_value_parse(
+                        e,
+                        MzMLParserState::SelectedIon,
+                        param.name(),
+                        param.value.to_string(),
+                    )
+                })?);
             }
             &_ => {
                 self.selected_ion_mut().add_param(param);
@@ -392,9 +455,8 @@ pub trait SpectrumBuilding<'a, C: CentroidLike, D: DeconvolutedCentroidLike, S: 
 
     fn populate_isolation_window(
         param: Param,
-        window: &mut IsolationWindow,
+        window: &mut IsolationWindowBuilder,
     ) -> Result<(), MzMLParserError> {
-        let window = IsolationWindowBuilder(window);
         match param.curie() {
             // isolation window target m/z
             Some(curie!(MS:1000827)) => {
@@ -412,61 +474,53 @@ pub trait SpectrumBuilding<'a, C: CentroidLike, D: DeconvolutedCentroidLike, S: 
             // isolation window lower offset
             Some(curie!(MS:1000828)) => {
                 window
-                    .lower_offset(
-                        param.to_f32().map_err(|e| {
+                    .lower_offset(param.to_f32().map_err(|e| {
                         MzMLParserError::from_param_value_parse(
                             e,
                             MzMLParserState::IsolationWindow,
                             "isolation window lower limit",
                             param.value.to_string(),
                         )
-                    })?,
-                    )
+                    })?)
                     .unit(param.unit());
             }
             // isolation window upper offset
             Some(curie!(MS:1000829)) => {
                 window
-                    .upper_offset(
-                        param.to_f32().map_err(|e| {
+                    .upper_offset(param.to_f32().map_err(|e| {
                         MzMLParserError::from_param_value_parse(
                             e,
                             MzMLParserState::IsolationWindow,
                             "isolation window upper limit",
                             param.value.to_string(),
                         )
-                    })?,
-                    )
+                    })?)
                     .unit(param.unit());
             }
             // deprecated lower limit
             Some(curie!(MS:1000794)) => {
                 window
-                    .lower_limit(
-                        param.to_f32().map_err(|e| {
+                    .lower_limit(param.to_f32().map_err(|e| {
                         MzMLParserError::from_param_value_parse(
                             e,
                             MzMLParserState::IsolationWindow,
                             "isolation window limit",
                             param.value.to_string(),
                         )
-                    })?,
-                    )
+                    })?)
                     .unit(param.unit());
             }
             // deprecated upper limit
             Some(curie!(MS:1000793)) => {
                 window
-                    .upper_limit(
-                        param.to_f32().map_err(|e| {
+                    .upper_limit(param.to_f32().map_err(|e| {
                         MzMLParserError::from_param_value_parse(
                             e,
                             MzMLParserState::IsolationWindow,
                             "isolation window limit",
                             param.value.to_string(),
                         )
-                    })?,
-                    )
+                    })?)
                     .unit(param.unit());
             }
             // no isolation, MSe/all ions fragmentation
@@ -478,40 +532,34 @@ pub trait SpectrumBuilding<'a, C: CentroidLike, D: DeconvolutedCentroidLike, S: 
             }
             _ => match param.name() {
                 "isolation window target m/z" => {
-                    window.target(
-                        param.to_f32().map_err(|e| {
+                    window.target(param.to_f32().map_err(|e| {
                         MzMLParserError::from_param_value_parse(
                             e,
                             MzMLParserState::IsolationWindow,
                             "isolation window target",
                             param.value.to_string(),
                         )
-                    })?,
-                    );
+                    })?);
                 }
                 "isolation window lower offset" => {
-                    window.lower_offset(
-                        param.to_f32().map_err(|e| {
+                    window.lower_offset(param.to_f32().map_err(|e| {
                         MzMLParserError::from_param_value_parse(
                             e,
                             MzMLParserState::IsolationWindow,
                             "isolation window limit",
                             param.value.to_string(),
                         )
-                    })?,
-                    );
+                    })?);
                 }
                 "isolation window upper offset" => {
-                    window.upper_offset(
-                        param.to_f32().map_err(|e| {
+                    window.upper_offset(param.to_f32().map_err(|e| {
                         MzMLParserError::from_param_value_parse(
                             e,
                             MzMLParserState::IsolationWindow,
                             "isolation window limit",
                             param.value.to_string(),
                         )
-                    })?,
-                    );
+                    })?);
                 }
                 _ => {
                     window.param(param);
@@ -523,13 +571,13 @@ pub trait SpectrumBuilding<'a, C: CentroidLike, D: DeconvolutedCentroidLike, S: 
 
     /// Put a parameter-like instance into the current [`IsolationWindow`]
     fn fill_isolation_window(&mut self, param: Param) -> Result<(), MzMLParserError> {
-        let window = self.isolation_window_mut();
+        let window = self.isolation_window_builder();
         Self::populate_isolation_window(param, window)
     }
 
     /// Put a parameter-like instance into the current [`IsolationWindow`] from a [`Product`]
     fn fill_product_isolation_window(&mut self, param: Param) -> Result<(), MzMLParserError> {
-        let window = self.product_isolation_window_mut();
+        let window = self.isolation_window_builder();
         Self::populate_isolation_window(param, window)
     }
 
@@ -608,6 +656,8 @@ pub struct MzMLSpectrumBuilder<
     pub run_level_data_processing: Option<Box<str>>,
     pub spectrum_data_processing_ref: Option<Box<str>>,
     pub reference_param_groups: Option<&'a HashMap<String, Vec<Param>>>,
+    activation_builder: ActivationBuilder,
+    isolation_window_builder: IsolationWindowBuilder,
     entry_type: EntryType,
     centroid_type: PhantomData<C>,
     deconvoluted_type: PhantomData<D>,
@@ -636,6 +686,8 @@ impl<C: CentroidLike, D: DeconvolutedCentroidLike> Default for MzMLSpectrumBuild
             entry_type: Default::default(),
             centroid_type: PhantomData,
             deconvoluted_type: PhantomData,
+            activation_builder: Default::default(),
+            isolation_window_builder: Default::default(),
         }
     }
 }
@@ -803,6 +855,10 @@ impl<'inner, C: CentroidLike, D: DeconvolutedCentroidLike>
         self.products.push(Product::default());
         self.products.last_mut().unwrap()
     }
+
+    fn isolation_window_builder(&mut self) -> &mut IsolationWindowBuilder {
+        &mut self.isolation_window_builder
+    }
 }
 
 impl<
@@ -948,31 +1004,7 @@ impl<
                 self.fill_selected_ion(param)?;
             }
             MzMLParserState::Activation => {
-                if Activation::is_param_activation(&param)
-                    && self.precursor_mut().activation.method().is_none()
-                {
-                    self.precursor_mut()
-                        .activation
-                        .methods_mut()
-                        .push(param.into());
-                } else {
-                    match param.name.as_ref() {
-                        "collision energy" | "activation energy" => {
-                            self.precursor_mut().activation.energy =
-                                param.to_f32().map_err(|e| {
-                                    MzMLParserError::from_param_value_parse(
-                                        e,
-                                        state,
-                                        "energy",
-                                        param.value.to_string(),
-                                    )
-                                })?;
-                        }
-                        &_ => {
-                            self.precursor_mut().activation.add_param(param);
-                        }
-                    }
-                }
+                self.activation_builder.param(param)?;
             }
             MzMLParserState::BinaryDataArrayList => {}
             MzMLParserState::BinaryDataArray => {
@@ -1368,37 +1400,7 @@ impl<C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFro
                             self.fill_selected_ion(param.into())?;
                         }
                         MzMLParserState::Activation => {
-                            if Activation::is_param_activation(&param) {
-                                self.precursor_mut()
-                                    .activation
-                                    .methods_mut()
-                                    .push(param.into());
-                            } else {
-                                let dissociation_energy = param.curie().and_then(|c| {
-                                        DissociationEnergyTerm::from_curie(&c, param.value().to_f32().unwrap_or_else(|e| {
-                                            warn!("Failed to convert dissociation energy: {e} for {} for {}", param.name(), self.warning_context());
-                                            0.0
-                                        }))
-                                    });
-                                match dissociation_energy {
-                                    Some(t) => {
-                                        if t.is_supplemental() {
-                                            self.precursor_mut().activation.add_param(param.into())
-                                        } else {
-                                            if self.precursor_mut().activation.energy != 0.0 {
-                                                warn!(
-                                                        "Multiple dissociation energies detected. Saw {t} after already setting dissociation energy for {}",
-                                                        self.warning_context()
-                                                    );
-                                            }
-                                            self.precursor_mut().activation.energy = t.energy();
-                                        }
-                                    }
-                                    None => {
-                                        self.precursor_mut().activation.add_param(param.into());
-                                    }
-                                }
-                            }
+                            self.activation_builder.param(param)?;
                         }
                         MzMLParserState::BinaryDataArrayList => {}
                         MzMLParserState::BinaryDataArray => {
@@ -1414,7 +1416,11 @@ impl<C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFro
                     Err(err) => return Err(err),
                 }
             }
-            &_ => {}
+            // Any other element starts and ends here, such as `<scan spectrumRef="..."/>`
+            _ => {
+                let inner = self.start_element(event, state)?;
+                return self.end_element(&event.to_end(), inner);
+            }
         }
         Ok(state)
     }
@@ -1432,9 +1438,12 @@ impl<C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFro
                 MzMLParserState::PrecursorList => return Ok(MzMLParserState::Spectrum),
                 MzMLParserState::Precursor => return Ok(MzMLParserState::PrecursorList),
                 MzMLParserState::IsolationWindow => {
+                    let window = mem::take(self.isolation_window_builder()).build();
                     if matches!(state, MzMLParserState::ProductIsolationWindow) {
+                        *self.product_isolation_window_mut() = window;
                         return Ok(MzMLParserState::Product);
                     } else {
+                        *self.isolation_window_mut() = window;
                         return Ok(MzMLParserState::Precursor);
                     }
                 }
@@ -1442,12 +1451,38 @@ impl<C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFro
                 MzMLParserState::ProductList => return Ok(MzMLParserState::Spectrum),
                 MzMLParserState::SelectedIonList => return Ok(MzMLParserState::Precursor),
                 MzMLParserState::SelectedIon => return Ok(MzMLParserState::SelectedIonList),
-                MzMLParserState::Activation => return Ok(MzMLParserState::Precursor),
+                MzMLParserState::Activation => {
+                    let mut tmp = Default::default();
+                    mem::swap(&mut self.activation_builder, &mut tmp);
+                    let activation = tmp.build()?;
+                    self.precursor_mut().activation = activation;
+                    return Ok(MzMLParserState::Precursor);
+                }
                 MzMLParserState::BinaryDataArrayList => {
                     return Ok(MzMLParserState::Spectrum);
                 }
                 MzMLParserState::BinaryDataArray => {
                     let mut array = mem::take(&mut self.current_array);
+                    // Numpress decodes to doubles, whatever type is declared. ProteoWizard left the
+                    // type out until 2015, and then declared linear arrays as 32-bit floats.
+                    match array.compression {
+                        BinaryCompressionType::NumpressLinear
+                        | BinaryCompressionType::NumpressLinearZlib
+                        | BinaryCompressionType::NumpressLinearZstd => {
+                            array.dtype = BinaryDataArrayType::Float64;
+                        }
+                        BinaryCompressionType::NumpressSLOF
+                        | BinaryCompressionType::NumpressSLOFZlib
+                        | BinaryCompressionType::NumpressSLOFZstd
+                        | BinaryCompressionType::NumpressPIC
+                        | BinaryCompressionType::NumpressPICZlib
+                        | BinaryCompressionType::NumpressPICZstd
+                            if array.dtype == BinaryDataArrayType::Unknown =>
+                        {
+                            array.dtype = BinaryDataArrayType::Float64;
+                        }
+                        _ => {}
+                    }
                     if self.detail_level == DetailLevel::Full {
                         array.decode_and_store().map_err(|e| {
                             let new_err =
@@ -1577,6 +1612,82 @@ pub struct MzMLReaderType<
     deconvoluted_type: PhantomData<D>,
 }
 
+struct RestoreGuard<
+    'a,
+    R: Read + Seek,
+    C: CentroidLike + BuildFromArrayMap,
+    D: DeconvolutedCentroidLike + BuildFromArrayMap,
+> {
+    source: &'a mut MzMLReaderType<R, C, D>,
+    s_state: MzMLParserState,
+    s_offset: u64,
+}
+
+impl<
+        'a,
+        R: Read + Seek,
+        C: CentroidLike + BuildFromArrayMap,
+        D: DeconvolutedCentroidLike + BuildFromArrayMap,
+    > RestoreGuard<'a, R, C, D>
+{
+    pub fn new(source: &'a mut MzMLReaderType<R, C, D>) -> io::Result<Self> {
+        let s_offset = source.stream_position()?;
+        let s_state = source.state;
+        Ok(Self {
+            source,
+            s_offset,
+            s_state,
+        })
+    }
+
+    /// Run a function `f` that takes a mutable reference to the inner type that returns
+    /// a value of type `U` that consumes the guard
+    pub fn then<U>(self, f: impl FnOnce(&mut MzMLReaderType<R, C, D>) -> U) -> U {
+        f(self.source)
+    }
+}
+
+impl<
+        'a,
+        R: Read + Seek,
+        C: CentroidLike + BuildFromArrayMap,
+        D: DeconvolutedCentroidLike + BuildFromArrayMap,
+    > DerefMut for RestoreGuard<'a, R, C, D>
+{
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.source
+    }
+}
+
+impl<
+        'a,
+        R: Read + Seek,
+        C: CentroidLike + BuildFromArrayMap,
+        D: DeconvolutedCentroidLike + BuildFromArrayMap,
+    > Deref for RestoreGuard<'a, R, C, D>
+{
+    type Target = MzMLReaderType<R, C, D>;
+
+    fn deref(&self) -> &Self::Target {
+        self.source
+    }
+}
+
+impl<
+        'a,
+        R: Read + Seek,
+        C: CentroidLike + BuildFromArrayMap,
+        D: DeconvolutedCentroidLike + BuildFromArrayMap,
+    > Drop for RestoreGuard<'_, R, C, D>
+{
+    fn drop(&mut self) {
+        if let Err(e) = self.source.seek(SeekFrom::Start(self.s_offset)) {
+            log::error!("Failed to reset stream position of mzML reader during reset guard: {e}")
+        }
+        self.source.state = self.s_state;
+    }
+}
+
 impl<
         R: Read + Seek,
         C: CentroidLike + BuildFromArrayMap,
@@ -1680,7 +1791,7 @@ impl<
         };
         loop {
             match reader.read_event_into(&mut self.buffer) {
-                Ok(Event::Start(ref e)) => {
+                Ok(Event::Start(ref e)) if !is_empty_element(e) => {
                     match accumulator.start_element(e, self.state) {
                         Ok(state) => {
                             self.state = state;
@@ -1726,7 +1837,7 @@ impl<
                         }
                     };
                 }
-                Ok(Event::Empty(ref e)) => {
+                Ok(Event::Empty(ref e) | Event::Start(ref e)) => {
                     match accumulator.empty_element(
                         e,
                         self.state,
@@ -1745,7 +1856,7 @@ impl<
                     break;
                 }
                 Err(err) => match &err {
-                    XMLError::IllFormed(quick_xml::errors::IllFormedError::MismatchedEndTag {
+                    XMLError::IllFormed(IllFormedError::MismatchedEndTag {
                         expected,
                         found: _found,
                     }) => {
@@ -1840,7 +1951,7 @@ impl<
 
         loop {
             match reader.read_event_into(&mut self.buffer) {
-                Ok(Event::Start(ref e)) => {
+                Ok(Event::Start(ref e)) if !is_empty_element(e) => {
                     if log::log_enabled!(log::Level::Trace) {
                         log::trace!(
                             "Starting mzML element: {}",
@@ -1880,7 +1991,7 @@ impl<
                         Err(message) => err_state!(message),
                     };
                 }
-                Ok(Event::Empty(ref e)) => {
+                Ok(Event::Empty(ref e) | Event::Start(ref e)) => {
                     match accumulator.empty_element(
                         e,
                         self.state,
@@ -1898,10 +2009,11 @@ impl<
                     break;
                 }
                 Err(err) => match &err {
-                    XMLError::IllFormed(quick_xml::errors::IllFormedError::MismatchedEndTag {
+                    XMLError::IllFormed(IllFormedError::MismatchedEndTag {
                         expected,
                         found: _found,
                     }) => {
+                        log::trace!("Expected {expected}, found {_found}");
                         if expected.is_empty() && self.state == MzMLParserState::Resume {
                             continue;
                         } else {
@@ -1913,7 +2025,20 @@ impl<
                             log::trace!("Expected element {expected}, found {_found}");
                         }
                     }
+                    XMLError::IllFormed(IllFormedError::UnmatchedEndTag(tag))
+                        if (tag == "chromatogramList" || tag == "spectrumList") =>
+                    {
+                        // log::error!("list tag found in state {0}", self.state);
+                        self.state = MzMLParserState::ParserError;
+                        if tag.starts_with("chrom") {
+                            self.error =
+                                Some(Box::new(MzMLParserError::SectionOver("chromatogram")))
+                        } else {
+                            self.error = Some(Box::new(MzMLParserError::SectionOver("spectrum")))
+                        }
+                    }
                     e => {
+                        log::trace!("Error {e} {e:?}");
                         self.error = Some(Box::new(MzMLParserError::IncompleteElementError(
                             e.to_string(),
                             self.state,
@@ -1990,6 +2115,7 @@ impl<
                 match &err {
                     MzMLParserError::EOF => {}
                     MzMLParserError::IncompleteElementError(_err, MzMLParserState::Resume) => {}
+                    MzMLParserError::SectionOver(_) => {}
                     err => log::error!("Error while reading mzML spectrum: {err}"),
                 };
                 Err(err)
@@ -2013,7 +2139,7 @@ impl<
             }
             Err(err) => {
                 match err {
-                    MzMLParserError::EOF => {}
+                    MzMLParserError::EOF | MzMLParserError::SectionOver(_) => {}
                     err => {
                         trace!("Failed to read next spectrum: {err}");
                     }
@@ -2162,40 +2288,38 @@ impl<
 
     pub fn get_chromatogram_by_id(&mut self, id: &str) -> Option<Chromatogram> {
         let offset = self.chromatogram_index.get(id)?;
-        let start = self
-            .handle
-            .stream_position()
-            .expect("Failed to save checkpoint");
-        self.seek(SeekFrom::Start(offset))
-            .expect("Failed to move seek to offset");
-        debug_assert!(
-            self.check_stream("chromatogram").unwrap(),
-            "The next XML tag was not `chromatogram`"
-        );
-        self.state = MzMLParserState::Resume;
-        let result = self._read_next_chromatogram();
-        self.seek(SeekFrom::Start(start))
-            .expect("Failed to restore offset");
-        result.ok()
+        RestoreGuard::new(self).ok()?.then(|this| {
+            this.seek(SeekFrom::Start(offset))
+                .inspect_err(|e| {
+                    log::error!("Failed to seek to chromatogram {id} at offset {offset}: {e}")
+                })
+                .ok()?;
+            debug_assert!(
+                this.check_stream("chromatogram").unwrap(),
+                "The next XML tag was not `chromatogram`"
+            );
+            this.state = MzMLParserState::Resume;
+            this._read_next_chromatogram().ok()
+        })
     }
 
     pub fn get_chromatogram_by_index(&mut self, index: usize) -> Option<Chromatogram> {
-        let (_key, offset) = self.chromatogram_index.get_index(index)?;
-        let start = self
-            .handle
-            .stream_position()
-            .expect("Failed to save checkpoint");
-        self.seek(SeekFrom::Start(offset))
-            .expect("Failed to move seek to offset");
-        debug_assert!(
-            self.check_stream("chromatogram").unwrap(),
-            "The next XML tag was not `chromatogram`"
-        );
-        self.state = MzMLParserState::Resume;
-        let result = self._read_next_chromatogram();
-        self.seek(SeekFrom::Start(start))
-            .expect("Failed to restore offset");
-        result.ok()
+        let result = RestoreGuard::new(self).ok()?.then(|guard| {
+            let (_key, offset) = guard.chromatogram_index.get_index(index)?;
+            guard
+                .seek(SeekFrom::Start(offset))
+                .inspect_err(|e| {
+                    log::error!("Failed to seek to chromatogram {index} at offset {offset}: {e}")
+                })
+                .ok()?;
+            debug_assert!(
+                guard.check_stream("chromatogram").unwrap(),
+                "The next XML tag was not `chromatogram`"
+            );
+            guard.state = MzMLParserState::Resume;
+            guard._read_next_chromatogram().ok()
+        });
+        result
     }
 
     pub fn iter_chromatograms(&mut self) -> ChromatogramIter<'_, R, C, D> {
@@ -2212,10 +2336,10 @@ impl<
         let mut state = self.state;
         loop {
             match reader.read_event_into(&mut self.buffer) {
-                Ok(Event::Start(ref e)) => {
+                Ok(Event::Start(ref e)) if !is_empty_element(e) => {
                     state = accumulator.start_element(e, state)?;
                 }
-                Ok(Event::Empty(ref e)) => {
+                Ok(Event::Empty(ref e) | Event::Start(ref e)) => {
                     accumulator.empty_element(e, state, reader.buffer_position() as usize)?;
                 }
                 Ok(Event::End(ref e)) => {
@@ -2232,7 +2356,7 @@ impl<
                 }
                 Ok(_) => {}
                 Err(ref err) => match err {
-                    XMLError::IllFormed(quick_xml::errors::IllFormedError::MismatchedEndTag {
+                    XMLError::IllFormed(IllFormedError::MismatchedEndTag {
                         expected,
                         found: _found,
                     }) => {
@@ -2308,41 +2432,37 @@ impl<
     /// Retrieve a spectrum by it's native ID
     fn get_spectrum_by_id(&mut self, id: &str) -> Option<MultiLayerSpectrum<C, D>> {
         let offset = self.spectrum_index.get(id)?;
-        let start = self
-            .handle
-            .stream_position()
-            .expect("Failed to save checkpoint");
-        self.seek(SeekFrom::Start(offset))
-            .expect("Failed to move seek to offset");
-        debug_assert!(
-            self.check_stream("spectrum").unwrap(),
-            "The next XML tag was not `spectrum`"
-        );
-        self.state = MzMLParserState::Resume;
-        let result = self.read_next();
-        self.seek(SeekFrom::Start(start))
-            .expect("Failed to restore offset");
-        result
+        RestoreGuard::new(self).ok()?.then(|this| {
+            this.seek(SeekFrom::Start(offset))
+                .map_err(|e| {
+                    log::error!("Failed to retrieve spectrum {id} from offset {offset}: {e}")
+                })
+                .ok()?;
+            debug_assert!(
+                this.check_stream("spectrum").unwrap(),
+                "The next XML tag was not `spectrum`"
+            );
+            this.state = MzMLParserState::Resume;
+            this.read_next()
+        })
     }
 
     /// Retrieve a spectrum by it's integer index
     fn get_spectrum_by_index(&mut self, index: usize) -> Option<MultiLayerSpectrum<C, D>> {
         let (_id, offset) = self.spectrum_index.get_index(index)?;
-        let byte_offset = offset;
-        let start = self
-            .handle
-            .stream_position()
-            .expect("Failed to save checkpoint");
-        self.seek(SeekFrom::Start(byte_offset)).ok()?;
-        debug_assert!(
-            self.check_stream("spectrum").unwrap(),
-            "The next XML tag was not `spectrum`"
-        );
-        self.state = MzMLParserState::Resume;
-        let result = self.read_next();
-        self.seek(SeekFrom::Start(start))
-            .expect("Failed to restore offset");
-        result
+        RestoreGuard::new(self).ok()?.then(|this| {
+            this.seek(SeekFrom::Start(offset))
+                .map_err(|e| {
+                    log::error!("Failed to retrieve spectrum {index} from offset {offset}: {e}")
+                })
+                .ok()?;
+            debug_assert!(
+                this.check_stream("spectrum").unwrap(),
+                "The next XML tag was not `spectrum`"
+            );
+            this.state = MzMLParserState::Resume;
+            this.read_next()
+        })
     }
 
     /// Return the data stream to the beginning
@@ -2383,7 +2503,10 @@ impl<
     fn start_from_id(&mut self, id: &str) -> Result<&mut Self, SpectrumAccessError> {
         match self._offset_of_id(id) {
             Some(offset) => match self.seek(SeekFrom::Start(offset)) {
-                Ok(_) => Ok(self),
+                Ok(_) => {
+                    self.state = MzMLParserState::Resume;
+                    Ok(self)
+                }
                 Err(err) => Err(SpectrumAccessError::IOError(Some(err))),
             },
             None => Err(SpectrumAccessError::SpectrumIdNotFound(id.to_string())),
@@ -2393,7 +2516,10 @@ impl<
     fn start_from_index(&mut self, index: usize) -> Result<&mut Self, SpectrumAccessError> {
         match self._offset_of_index(index) {
             Some(offset) => match self.seek(SeekFrom::Start(offset)) {
-                Ok(_) => Ok(self),
+                Ok(_) => {
+                    self.state = MzMLParserState::Resume;
+                    Ok(self)
+                }
                 Err(err) => Err(SpectrumAccessError::IOError(Some(err))),
             },
             None => Err(SpectrumAccessError::SpectrumIndexNotFound(index)),
@@ -2403,7 +2529,10 @@ impl<
     fn start_from_time(&mut self, time: f64) -> Result<&mut Self, SpectrumAccessError> {
         match self._offset_of_time(time) {
             Some(offset) => match self.seek(SeekFrom::Start(offset)) {
-                Ok(_) => Ok(self),
+                Ok(_) => {
+                    self.state = MzMLParserState::Resume;
+                    Ok(self)
+                }
                 Err(err) => Err(SpectrumAccessError::IOError(Some(err))),
             },
             None => Err(SpectrumAccessError::SpectrumNotFound),
@@ -2633,10 +2762,15 @@ impl<
         Ok(self.spectrum_index.len() as u64)
     }
 
-    /// Builds an offset index to each `<spectrum>` XML element
+    /// Builds an offset index to each `<spectrum>` and `<chromatogram>` XML element
     /// by doing a fast pre-scan of the XML file.
     pub fn build_index(&mut self) -> io::Result<u64> {
-        super::build_spectrum_index(&mut self.handle, &mut self.spectrum_index, &mut self.buffer)
+        super::build_record_index(
+            &mut self.handle,
+            &mut self.spectrum_index,
+            &mut self.chromatogram_index,
+            &mut self.buffer,
+        )
     }
 }
 
@@ -2655,7 +2789,8 @@ impl<C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFro
         } else {
             self.seek(SeekFrom::Start(0)).unwrap();
             if self.spectrum_index.is_empty() && !self.spectrum_index.init {
-                self.build_index().expect("Failed to build index from stream")
+                self.build_index()
+                    .expect("Failed to build index from stream")
             } else {
                 trace!("Index already constructed, skipping full scan");
                 self.spectrum_index.len() as u64
@@ -2745,6 +2880,7 @@ impl<
 
 #[cfg(test)]
 mod test {
+    use super::super::reading_shared::with_end_tags;
     use super::*;
     use crate::io::traits::SpectrumGrouping;
     use crate::params::ControlledVocabulary;
@@ -3058,12 +3194,25 @@ mod test {
         let path = path::Path::new("./test/data/small.mzML");
         let mut reader = MzMLReaderType::<_, CentroidPeak, DeconvolutedPeak>::open_path(path)?;
         let mut counter = 0;
+        // use an externally managed iterator, not the reader's own iterator trait
         for scan in reader.iter().start_from_index(30).expect("Seek failed") {
             counter += 1;
             assert!(scan.index() >= 30);
         }
         let n = reader.len();
         assert_eq!(n, counter + 30);
+
+        // now exhaust the reader
+        reader.reset();
+        let mut i = 0;
+        while let Some(_) = reader.next() {
+            i += 1
+        }
+        // jump the reader back to the beginning and re-traverse it.
+        let reread_count = reader.start_from_index(0)?.count();
+
+        assert_eq!(n, i);
+        assert_eq!(n, reread_count);
         Ok(())
     }
 
@@ -3295,6 +3444,171 @@ mod test {
         Ok(())
     }
 
+    #[test]
+    fn test_empty_param_group() {
+        let text = fs::read_to_string("test/data/small.mzML").unwrap();
+        let end_tag = "</referenceableParamGroup>";
+        let start = text.find("<referenceableParamGroup ").unwrap();
+        let end = text.find(end_tag).unwrap() + end_tag.len();
+        for group in [
+            r#"<referenceableParamGroup id="CommonInstrumentParams"/>"#,
+            r#"<referenceableParamGroup id="CommonInstrumentParams"></referenceableParamGroup>"#,
+        ] {
+            let input = format!("{}{group}{}", &text[..start], &text[end..]);
+            let mut reader = MzMLReader::new(io::Cursor::new(&input));
+            let run = reader.run_description().unwrap();
+            assert_eq!(run.id.as_deref(), Some("small"));
+            assert_eq!(reader.instrument_configurations().len(), 2);
+            assert_eq!(reader.by_ref().count(), 48);
+        }
+    }
+
+    #[cfg(feature = "numpress")]
+    #[test]
+    fn test_numpress_declared_type() -> io::Result<()> {
+        let float32 = r#"<cvParam cvRef="MS" accession="MS:1000521" name="32-bit float"/>"#;
+        let mut reader = MzMLReader::open_path("test/data/small.mzML")?;
+        let spectrum = reader.next().unwrap();
+        for (compression, declared) in [
+            (BinaryCompressionType::NumpressLinear, float32),
+            (BinaryCompressionType::NumpressLinear, ""),
+            (BinaryCompressionType::NumpressLinearZlib, float32),
+            (BinaryCompressionType::NumpressSLOF, ""),
+            (BinaryCompressionType::NumpressPIC, ""),
+        ] {
+            let mut bytes = Vec::new();
+            let mut writer = crate::MzMLWriter::new_with_index(&mut bytes, false);
+            writer.set_compression_method(
+                ArrayType::MZArray,
+                BinaryDataArrayType::Float64,
+                compression,
+            );
+            writer.copy_metadata_from(&reader);
+            writer.set_spectrum_count(1);
+            writer.write(&spectrum).unwrap();
+            writer.close()?;
+            drop(writer);
+
+            // The m/z array comes first, and is declared as 64-bit floats
+            let text = String::from_utf8(bytes).unwrap();
+            let start = text.find(r#"<cvParam accession="MS:1000523""#).unwrap();
+            let end = start + text[start..].find("/>").unwrap() + 2;
+            let input = format!("{}{declared}{}", &text[..start], &text[end..]);
+
+            let expected = MzMLReader::new(io::Cursor::new(&text)).next().unwrap();
+            let actual = MzMLReader::new(io::Cursor::new(&input)).next().unwrap();
+            let expected = expected.raw_arrays().unwrap().mzs()?;
+            let actual = actual.raw_arrays().unwrap().mzs()?;
+            assert_eq!(expected.len(), 19913);
+            assert_eq!(actual, expected, "{compression:?}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_empty_elements_with_end_tags() -> io::Result<()> {
+        let text = with_end_tags(&fs::read_to_string("test/data/small.mzML")?);
+        let mut expected = MzMLReader::open_path("test/data/small.mzML")?;
+        let mut reader = MzMLReader::new(io::Cursor::new(&text));
+        assert_eq!(reader.file_description(), expected.file_description());
+        assert_eq!(reader.softwares(), expected.softwares());
+        assert_eq!(reader.data_processings(), expected.data_processings());
+        assert_eq!(
+            reader.instrument_configurations(),
+            expected.instrument_configurations()
+        );
+        let types = reader.parse_array_types().unwrap().spectrum_counts;
+        assert_eq!(types, expected.parse_array_types().unwrap().spectrum_counts);
+
+        let mut n = 0;
+        for (a, b) in reader.by_ref().zip(expected.by_ref()) {
+            assert_eq!(a.description(), b.description());
+            let (a, b) = (a.arrays.unwrap(), b.arrays.unwrap());
+            assert_eq!(a.mzs()?, b.mzs()?);
+            assert_eq!(a.intensities()?, b.intensities()?);
+            n += 1;
+        }
+        assert_eq!(n, 48);
+        Ok(())
+    }
+
+    #[test]
+    fn test_self_closing_elements() {
+        let mut text = fs::read_to_string("test/data/small.mzML").unwrap();
+        for (previous, element) in [
+            ("</software>", r#"<software id="MSFragger" version="4.2"/>"#),
+            ("</detector>", r#"<detector order="4"/>"#),
+            ("</scan>", r#"<scan spectrumRef="frame=2 scan=648"/>"#),
+        ] {
+            let end = text.find(previous).unwrap() + previous.len();
+            text.insert_str(end, element);
+        }
+        let mut expected = MzMLReader::open_path("test/data/small.mzML").unwrap();
+        let mut reader = MzMLReader::new(io::Cursor::new(&text));
+        assert_eq!(reader.softwares().len(), expected.softwares().len() + 1);
+        assert!(reader.softwares().iter().any(|s| s.id == "MSFragger"));
+        let components = &reader.instrument_configurations()[&0].components;
+        assert_eq!(components.last().unwrap().order, 4);
+
+        let spectrum = reader.next().unwrap();
+        let scans = &spectrum.acquisition().scans;
+        assert_eq!(scans.len(), 2);
+        assert_eq!(scans[0], expected.next().unwrap().acquisition().scans[0]);
+        assert_eq!(
+            scans[1].spectrum_reference.as_deref(),
+            Some("frame=2 scan=648")
+        );
+        assert_eq!(reader.count(), 47);
+    }
+
+    #[test]
+    fn test_older_unit_name() {
+        let text = fs::read_to_string("test/data/small.mzML").unwrap();
+        // ThermoRawFileParser and Proteome Discoverer write the older name of this unit
+        for unit in [
+            r#"unitAccession="MS:1000131" unitName="number of counts""#,
+            r#"unitName="number of counts" unitAccession="MS:1000131""#,
+        ] {
+            let current = r#"unitAccession="MS:1000131" unitName="number of detector counts""#;
+            let input = text.replace(current, unit);
+            let spectrum = MzMLReader::new(io::Cursor::new(&input)).next().unwrap();
+            let arrays = spectrum.raw_arrays().unwrap();
+            let array = arrays.get(&ArrayType::IntensityArray).unwrap();
+            assert_eq!(array.unit, Unit::DetectorCounts, "{unit}");
+            let mut params = spectrum.params().iter();
+            let param = params.find(|p| p.name == "base peak intensity");
+            assert_eq!(param.unwrap().unit, Unit::DetectorCounts, "{unit}");
+        }
+    }
+
+    #[test]
+    fn test_build_index_finds_chromatograms() -> io::Result<()> {
+        let text = fs::read_to_string("test/data/small.mzML")?;
+        let between = |from: &str, to: &str| {
+            let start = text.find(from).unwrap();
+            start..text.find(to).unwrap() + to.len()
+        };
+        let unindexed = &text[between("<mzML ", "</mzML>")];
+        let no_spectra = unindexed.replace(&text[between("<spectrumList ", "</spectrumList>")], "");
+
+        let mut reference = MzMLReader::open_path("test/data/small.mzML")?;
+        let expected = reference.get_chromatogram_by_id("TIC").unwrap();
+        for (input, n) in [(unindexed, 48), (&no_spectra, 0)] {
+            let mut reader = MzMLReader::new_indexed(io::Cursor::new(input));
+            assert_eq!(reader.len(), n);
+            assert_eq!(reader.by_ref().count(), n);
+            assert_eq!(reader.count_chromatograms(), 1);
+            for actual in [
+                reader.get_chromatogram_by_id("TIC").unwrap(),
+                reader.get_chromatogram_by_index(0).unwrap(),
+            ] {
+                assert_eq!(actual.time()?, expected.time()?);
+                assert_eq!(actual.intensity()?, expected.intensity()?);
+            }
+        }
+        Ok(())
+    }
+
     #[test_log::test]
     fn test_get_chromatogram() -> io::Result<()> {
         let path = path::Path::new("./test/data/batching_test.mzML");
@@ -3486,6 +3800,52 @@ mod test {
         Ok(())
     }
 
+    #[test]
+    fn test_product_isolation_window() -> io::Result<()> {
+        let window = |mz: f32| {
+            format!(
+                r#"<isolationWindow><cvParam cvRef="MS" accession="MS:1000827" name="isolation window target m/z" value="{mz}"/></isolationWindow>"#
+            )
+        };
+        let text = fs::read_to_string("test/data/small.mzML")?;
+
+        let tic = text.find("<chromatogram ").unwrap();
+        let arrays = tic + text[tic..].find("<binaryDataArrayList").unwrap();
+        let input = format!(
+            "{}<precursor>{}<activation/></precursor><product>{}</product>{}",
+            &text[..arrays],
+            window(456.7),
+            window(678.9),
+            &text[arrays..]
+        );
+        let mut reader = MzMLReader::new(io::Cursor::new(&input));
+        reader.chromatogram_index.insert("TIC", tic as u64);
+        let chromatogram = reader.get_chromatogram_by_id("TIC").unwrap();
+        let precursor = chromatogram.precursor().unwrap();
+        assert_eq!(precursor.isolation_window.target, 456.7);
+        let product = chromatogram.product().unwrap();
+        assert_eq!(product.isolation_window.target, 678.9);
+        assert_eq!(chromatogram.time()?.len(), 48);
+
+        // In a spectrum, the product must leave the precursor alone
+        let input = text.replace(
+            "</precursorList>",
+            &format!(
+                r#"</precursorList><productList count="1"><product>{}</product></productList>"#,
+                window(678.9)
+            ),
+        );
+        let expected = MzMLReader::new(io::Cursor::new(&text));
+        let mut n = 0;
+        for (a, b) in MzMLReader::new(io::Cursor::new(&input)).zip(expected) {
+            assert_eq!(a.description, b.description);
+            assert_eq!(a.peaks, b.peaks);
+            n += 1;
+        }
+        assert_eq!(n, 48);
+        Ok(())
+    }
+
     #[test_log::test]
     fn test_array_collection() -> io::Result<()> {
         let path = path::Path::new("./test/data/small.mzML");
@@ -3571,7 +3931,7 @@ mod test {
             ),
             (
                 1003154,
-                ArrayType::DeconvolutedDriftTimeArray,
+                ArrayType::DeconvolutedIonMobilityArray,
                 Unit::Millisecond,
             ),
             (
@@ -3579,6 +3939,23 @@ mod test {
                 ArrayType::DeconvolutedInverseReducedIonMobilityArray,
                 Unit::VoltSecondPerSquareCentimeter,
             ),
+            (
+                1000820,
+                ArrayType::FlowRateArray,
+                Unit::MicrolitersPerMinute,
+            ),
+            (1000821, ArrayType::PressureArray, Unit::Pascal),
+            (1000822, ArrayType::TemperatureArray, Unit::Celsius),
+            (1002529, ArrayType::ResolutionArray, Unit::Unknown),
+            (1002530, ArrayType::BaselineArray, Unit::Unknown),
+            (1002893, ArrayType::IonMobilityArray, Unit::Millisecond),
+            (1004073, ArrayType::VoltageArray, Unit::Volt),
+            (1004073, ArrayType::VoltageArray, Unit::Kilovolt),
+            (1004075, ArrayType::ElectricCurrentArray, Unit::Ampere),
+            (1004075, ArrayType::ElectricCurrentArray, Unit::Milliampere),
+            (1004075, ArrayType::ElectricCurrentArray, Unit::Microampere),
+            (1004077, ArrayType::SolventGradientArray, Unit::Percent),
+            (1004079, ArrayType::ThermoPeakFlagsArray, Unit::Unknown),
         ];
 
         for (acc, term, unit) in pairs {
@@ -3598,7 +3975,9 @@ mod test {
             0,
             Unit::Millisecond,
         );
-        builder.fill_param_into(param.into(), MzMLParserState::Scan).unwrap();
+        builder
+            .fill_param_into(param.into(), MzMLParserState::Scan)
+            .unwrap();
         assert_eq!(
             builder.acquisition.first_scan().unwrap().injection_time,
             50.0
@@ -3610,11 +3989,15 @@ mod test {
             0,
             Unit::Minute,
         );
-        builder.fill_param_into(param.into(), MzMLParserState::Scan).unwrap();
+        builder
+            .fill_param_into(param.into(), MzMLParserState::Scan)
+            .unwrap();
         assert_eq!(builder.acquisition.first_scan().unwrap().start_time, 50.0);
 
         let param = ScanCombination::NoCombination.to_param();
-        builder.fill_param_into(param, MzMLParserState::ScanList).unwrap();
+        builder
+            .fill_param_into(param, MzMLParserState::ScanList)
+            .unwrap();
         assert_eq!(
             builder.acquisition.combination,
             ScanCombination::NoCombination
@@ -3628,7 +4011,15 @@ mod test {
             1000827,
             Unit::MZ,
         );
-        builder.fill_param_into(param.into(), MzMLParserState::IsolationWindow).unwrap();
+        builder
+            .fill_param_into(param.into(), MzMLParserState::IsolationWindow)
+            .unwrap();
+        builder
+            .end_element(
+                &BytesEnd::new("isolationWindow"),
+                MzMLParserState::IsolationWindow,
+            )
+            .unwrap();
         assert_eq!(builder.isolation_window_mut().target, 50.0);
         assert_eq!(builder.isolation_window_mut().unit(), Unit::MZ);
 
@@ -3639,7 +4030,15 @@ mod test {
             1000794,
             Unit::MZ,
         );
-        builder.fill_param_into(param.into(), MzMLParserState::IsolationWindow).unwrap();
+        builder
+            .fill_param_into(param.into(), MzMLParserState::IsolationWindow)
+            .unwrap();
+        builder
+            .end_element(
+                &BytesEnd::new("isolationWindow"),
+                MzMLParserState::IsolationWindow,
+            )
+            .unwrap();
         assert_eq!(builder.isolation_window_mut().lower_bound, 48.0);
         let param = ControlledVocabulary::MS.const_param(
             "isolation window upper limit",
@@ -3647,21 +4046,40 @@ mod test {
             1000793,
             Unit::MZ,
         );
-        builder.fill_param_into(param.into(), MzMLParserState::IsolationWindow).unwrap();
+        builder
+            .fill_param_into(param.into(), MzMLParserState::IsolationWindow)
+            .unwrap();
+        builder
+            .end_element(
+                &BytesEnd::new("isolationWindow"),
+                MzMLParserState::IsolationWindow,
+            )
+            .unwrap();
         assert_eq!(builder.isolation_window_mut().upper_bound, 52.0);
     }
-}
 
-#[cfg(test)]
-mod isolation_window_offset_order {
-    use super::*;
-    use crate::spectrum::IsolationWindowState;
-    use std::io;
+    #[test]
+    fn interleave_iterator_and_offset() -> io::Result<()> {
+        let path = path::Path::new("./test/data/small.mzML");
+        let mut reader = MzMLReader::open_path(path)?;
 
-    // ProteoWizard's Waters writer lists both offsets BEFORE the target m/z. The second offset
-    // used to be dropped while the window sat in the `Offset` state, so the lower bound came out
-    // as `target - 0`.
-    const MZML: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+        let _s1 = reader.next().unwrap();
+        let _c1 = reader.get_chromatogram_by_index(0).unwrap();
+        let _s2 = reader.next().unwrap();
+
+        Ok(())
+    }
+
+    #[cfg(test)]
+    mod isolation_window_offset_order {
+        use super::*;
+        use crate::spectrum::IsolationWindowState;
+        use std::io;
+
+        // ProteoWizard's Waters writer lists both offsets BEFORE the target m/z. The second offset
+        // used to be dropped while the window sat in the `Offset` state, so the lower bound came out
+        // as `target - 0`.
+        const MZML: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <mzML xmlns="http://psi.hupo.org/ms/mzml" id="iw" version="1.1.0">
   <cvList count="1"><cv id="MS" fullName="PSI-MS" version="4.1.0" URI="https://raw.githubusercontent.com/HUPO-PSI/psi-ms-CV/master/psi-ms.obo"/></cvList>
   <fileDescription><fileContent><cvParam cvRef="MS" accession="MS:1000580" name="MSn spectrum" value=""/></fileContent></fileDescription>
@@ -3692,23 +4110,24 @@ mod isolation_window_offset_order {
   </run>
 </mzML>"#;
 
-    #[test]
-    fn both_offsets_survive_when_listed_before_the_target() {
-        let reader = MzMLReader::new(io::Cursor::new(MZML.as_bytes()));
-        let windows: Vec<IsolationWindow> = reader
-            .map(|s| s.precursor().expect("precursor").isolation_window.clone())
-            .collect();
-        assert_eq!(windows.len(), 2);
-        for w in windows {
-            assert!(
-                matches!(w.flags, IsolationWindowState::Complete),
-                "{:?}",
-                w.flags
-            );
-            assert_eq!(
-                (w.target, w.lower_bound, w.upper_bound),
-                (500.0, 498.0, 503.0)
-            );
+        #[test]
+        fn both_offsets_survive_when_listed_before_the_target() {
+            let reader = MzMLReader::new(io::Cursor::new(MZML.as_bytes()));
+            let windows: Vec<IsolationWindow> = reader
+                .map(|s| s.precursor().expect("precursor").isolation_window.clone())
+                .collect();
+            assert_eq!(windows.len(), 2);
+            for w in windows {
+                assert!(
+                    matches!(w.flags, IsolationWindowState::Complete),
+                    "{:?}",
+                    w.flags
+                );
+                assert_eq!(
+                    (w.target, w.lower_bound, w.upper_bound),
+                    (500.0, 498.0, 503.0)
+                );
+            }
         }
     }
 }

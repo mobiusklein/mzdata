@@ -8,7 +8,7 @@ use std::{
 
 use log::{trace, warn};
 use mzdata_meta::FileMetadataConfig;
-use mzdata_spectrum::HasIonMobility;
+use mzdata_spectrum::{HasIonMobility, IsolationWindowBuilder};
 use quick_xml::{
     events::{BytesEnd, BytesStart, BytesText, Event},
     Error as XMLError, Reader,
@@ -23,7 +23,7 @@ use crate::{
         Generic3DIonMobilityFrameSource, OffsetIndex, mzml::{
             ArrayTypesCollector, CVParamParse, EntryType, FileMetadataBuilder, IncrementingIdMap,
             MzMLParserError, MzMLParserState, MzMLSAX, MzMLSpectrumBuilder, ParserResult,
-            SpectrumBuilding,
+            SpectrumBuilding, is_empty_element,
         }, traits::{ArrayTypeDiscovery, ReinterpretPeakTypesError}, utils::DetailLevel,
     }, params::{ControlledVocabulary, Param, ParamValue}, prelude::*, spectrum::{
         Chromatogram, IsolationWindow, Precursor, ScanWindow, SelectedIon, bindata::{ArrayType, BinaryCompressionType, BuildFromArrayMap}, spectrum_types::MultiLayerSpectrum,
@@ -361,6 +361,10 @@ impl<'a, C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + Buil
     fn new_product(&mut self) -> &mut crate::spectrum::Product {
         self.inner.new_product()
     }
+
+    fn isolation_window_builder(&mut self) -> &mut IsolationWindowBuilder {
+        self.inner.isolation_window_builder()
+    }
 }
 
 impl<'a, C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFromArrayMap>
@@ -438,13 +442,10 @@ impl<'a, C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + Buil
                     _ => return self.inner.empty_element(event, state, reader_position),
                 }
             }
-            // Delegate referenceableParamGroupRef to inner parser so array type/dtype get set
-            b"referenceableParamGroupRef" => {
-                return self.inner.empty_element(event, state, reader_position);
-            }
-            _ => {}
+            // Delegate the rest to the inner parser, such as referenceableParamGroupRef so that
+            // array type/dtype get set
+            _ => self.inner.empty_element(event, state, reader_position),
         }
-        Ok(state)
     }
 
     fn end_element(&mut self, event: &BytesEnd, state: MzMLParserState) -> ParserResult {
@@ -686,7 +687,7 @@ impl<
         };
         loop {
             match reader.read_event_into(&mut self.buffer) {
-                Ok(Event::Start(ref e)) => {
+                Ok(Event::Start(ref e)) if !is_empty_element(e) => {
                     match accumulator.start_element(e, self.state) {
                         Ok(state) => {
                             self.state = state;
@@ -729,7 +730,7 @@ impl<
                         }
                     };
                 }
-                Ok(Event::Empty(ref e)) => {
+                Ok(Event::Empty(ref e) | Event::Start(ref e)) => {
                     match accumulator.empty_element(
                         e,
                         self.state,
@@ -869,7 +870,7 @@ impl<
 
         loop {
             match reader.read_event_into(&mut self.buffer) {
-                Ok(Event::Start(ref e)) => {
+                Ok(Event::Start(ref e)) if !is_empty_element(e) => {
                     if log::log_enabled!(log::Level::Trace) {
                         log::trace!(
                             "Starting mzML element: {}",
@@ -909,7 +910,7 @@ impl<
                         Err(message) => err_state!(message),
                     };
                 }
-                Ok(Event::Empty(ref e)) => {
+                Ok(Event::Empty(ref e) | Event::Start(ref e)) => {
                     match accumulator.empty_element(
                         e,
                         self.state,
@@ -1256,10 +1257,10 @@ impl<
         let mut state = self.state;
         loop {
             match reader.read_event_into(&mut self.buffer) {
-                Ok(Event::Start(ref e)) => {
+                Ok(Event::Start(ref e)) if !is_empty_element(e) => {
                     state = accumulator.start_element(e, state)?;
                 }
-                Ok(Event::Empty(ref e)) => {
+                Ok(Event::Empty(ref e) | Event::Start(ref e)) => {
                     accumulator.empty_element(e, state, reader.buffer_position() as usize)?;
                 }
                 Ok(Event::End(ref e)) => {

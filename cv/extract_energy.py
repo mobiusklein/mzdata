@@ -19,8 +19,12 @@ ROOT_TERM = PrefixedIdent("MS", "1000045")
 EXTRA_ROOTS = [
     PrefixedIdent("MS", "1000138"),
     PrefixedIdent("MS", "1002680"),
-    PrefixedIdent("MS", "1003410")
+    PrefixedIdent("MS", "1003410"),
 ]
+
+STEPS_TERM = PrefixedIdent("MS", "1004055")
+
+EXTRA_ROOTS.append(STEPS_TERM)
 
 segment_pattern = re.compile(r"(_[a-zA-Z])")
 
@@ -89,7 +93,7 @@ def make_entry_for(term: TermFrame):
     return f"""
     #[term(cv=MS, accession={term.id.local}, name="{name}", flags={{{0}}}, parents={{{json.dumps(parents)}}})]
     #[doc = "{name} - {descr}"]
-    {vname}(f32),"""
+    {vname},"""
 
 
 def generate_term_enum(terms: list[TermFrame], type_name: str):

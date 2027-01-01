@@ -1,6 +1,6 @@
 # mzdata-wasm - WebAssembly and TypeScript bindings
 
-A separate workspace with its own `Cargo.lock`, so root `cargo` commands and `just test` do not cover it. There are no automated tests here.
+A separate workspace with its own `Cargo.lock`, so root `cargo` commands and `just test` do not cover it. The tests are run from JavaScript with `vitest`.
 
 ## Commands
 
@@ -9,7 +9,10 @@ From this directory, in this order, because the TypeScript package depends on th
 ```
 just wasm-dev    # debug build into pkg/ (just wasm for release)
 just lib         # npm install and build mzdata_ts/
+just test        # run the vitest suite, the same as `npm run test` in mzdata_ts/
 ```
+
+The tests load `pkg/`, not the Rust sources, so rebuild it after changing any Rust code. They do not need `mzdata_ts/dist/`.
 
 ## Where to look
 
@@ -20,6 +23,7 @@ just lib         # npm install and build mzdata_ts/
 | `WebIO`: async reads and seeks over `Blob`, `File` and buffers | `src/blobio.rs` |
 | MGF and mzML text output | `src/mem_writer.rs` |
 | TypeScript wrappers and public exports | `mzdata_ts/src/` |
+| JavaScript tests | `mzdata_ts/tests/` |
 
 `pkg/` and `mzdata_ts/dist/` are build output. Do not edit them.
 
@@ -30,6 +34,13 @@ just lib         # npm install and build mzdata_ts/
 - An exported item may need three edits: the Rust binding, the wrapper in `mzdata_ts/src/`, and the export list in `mzdata_ts/src/index.ts`.
 - Return `Result<_, JsError>` for failures the caller can handle.
 - wasm-bindgen moves a value passed by value, which leaves the JavaScript object unusable. The TypeScript writers call `copy()` on each spectrum first for this reason.
+
+## Tests
+
+- Tests import from `mzdata_ts/src/` and read the repository's shared `test/data/` through `loadBytes` in `tests/data.ts`. Do not copy data files here.
+- They run in Node. `tests/setup.ts` supplies the browser's `FileReader`, which the asynchronous readers need.
+- `tests/wasm_helper.js` replaces a virtual module of `vite-plugin-wasm` that Vitest cannot load on Windows.
+- `test.fails` marks a known bug. It starts to fail when the bug is fixed; change it to `test` then.
 
 ## Limits
 

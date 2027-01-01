@@ -22,7 +22,7 @@ pub use data_processing::{
     ProcessingMethod,
 };
 pub use software::{
-    custom_software_name, Software, SoftwareTerm, SoftwareType as SoftwareTypeFlags,
+    Software, SoftwareTerm, SoftwareType as SoftwareTypeFlags, custom_software_name,
 };
 
 pub use file_description::{
@@ -35,17 +35,19 @@ pub use instrument::{
     IonizationTypeTerm, MassAnalyzerTerm,
 };
 
-pub use activation::{DissociationEnergy, DissociationEnergyTerm, DissociationMethodTerm};
+pub use activation::{
+    DissociationEnergy, DissociationEnergyBuildFilter, DissociationEnergyBuilderState,
+    DissociationEnergyConversionError, DissociationEnergyTerm, DissociationMethodTerm,
+};
 pub use run::MassSpectrometryRun;
 pub use sample::Sample;
 pub use scan_settings::{ScanSettings, Target};
 pub use traits::{FileMetadataConfig, FileMetadataConfigBuilder, MSDataFileMetadata};
 
-use crate::params::{ParamValueParseError, Value, ValueRef, CURIE, ParamDescribed};
-
+use crate::params::{CURIE, ParamDescribed, ParamValueParseError, Value, ValueRef};
 
 /// Convert a [`Param`] into a CV term mapping `enum`
-pub trait CvMapped : Sized {
+pub trait CvMapped: Sized {
     /// Create an instance of [`Self`] from a [`CURIE`] if a mapping exists.
     fn from_curie(id: CURIE) -> Option<Self>;
 
@@ -143,7 +145,7 @@ macro_rules! cvmap {
             }
 
             /// Convert this term into a [`ParamCow`](crate::params::ParamCow) without a value.
-            pub const fn to_param(self) -> $crate::params::ParamCow<'static> {
+            pub const fn to_param(&self) -> $crate::params::ParamCow<'static> {
                 $crate::params::ParamCow::const_new(
                     self.name(),
                     $crate::params::ValueRef::Empty,
@@ -339,7 +341,7 @@ macro_rules! cvmap {
             }
 
             /// Convert this term into a [`ParamCow`](crate::params::ParamCow) without a value.
-            pub fn to_param(self) -> $crate::params::ParamCow<'static> {
+            pub fn to_param(&self) -> $crate::params::ParamCow<'static> {
                 let val = $crate::params::ValueRef::from(self.value());
                 $crate::params::ParamCow::const_new(
                     self.name(),

@@ -2,6 +2,7 @@ use mzdata::params::{CURIE, CURIEParsingError, Param, ParamDescribed, ParamLike,
 use mzdata::spectrum::{Activation, IsolationWindow, Precursor, ScanEvent, ScanWindow, SelectedIon};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyFloat, PyList, PyString, PyInt};
+use serde_pyobject::to_pyobject;
 
 // ---------------------------------------------------------------------------
 // PyParam
@@ -273,7 +274,12 @@ impl PyActivation {
 
     #[getter]
     fn energy(&self) -> f32 {
-        self.0.energy
+        self.0.energy()
+    }
+
+    #[getter]
+    fn dissociation_parameters<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        Ok(to_pyobject(py, self.0.dissociation_energy())?)
     }
 
     /// All activation methods as Param objects.
@@ -286,7 +292,7 @@ impl PyActivation {
     }
 
     fn params(&self) -> Vec<PyParam> {
-        self.0.params.iter().cloned().map(PyParam).collect()
+        self.0.params().iter().cloned().map(PyParam).collect()
     }
 
     #[pyo3(signature = (name = None, accession = None))]
@@ -298,7 +304,7 @@ impl PyActivation {
         format!(
             "Activation(method={:?}, energy={})",
             self.method(),
-            self.0.energy
+            self.0.energy()
         )
     }
 }

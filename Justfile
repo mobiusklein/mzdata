@@ -50,6 +50,10 @@ maturin:
 pytest: maturin-dev
     pytest -v -s ./crates/pymzdata/
 
+# Rebuild the WASM bindings and the TypeScript wrappers, then run their tests
+wasm-vitest:
+    cd crates/mzdata-wasm && just wasm && just lib && just test
+
 changelog version:
     #!/usr/bin/env python
 

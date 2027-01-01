@@ -6,7 +6,7 @@ use std::{io, mem};
 use jiff::Timestamp;
 use log::warn;
 use mzdata_bindata::BinaryDataArrayType;
-use mzdata_meta::{FileMetadataConfig, MassSpectrometryRun};
+use mzdata_meta::{DissociationEnergyConversionError, FileMetadataConfig, MassSpectrometryRun};
 use mzdata_param::ParamValueParseError;
 use quick_xml::events::{BytesEnd, BytesStart, BytesText};
 use quick_xml::Error as XMLError;
@@ -131,6 +131,8 @@ static MZML_TAGS_TO_STATE: phf::Map<&'static [u8], MzMLParserState> = phf::phf_m
     b"dataProcessingList" => MzMLParserState::DataProcessingList,
     b"source" => MzMLParserState::Source,
     b"precursorList" => MzMLParserState::PrecursorList,
+    b"product" => MzMLParserState::Product,
+    b"productList" => MzMLParserState::ProductList,
     b"scan" => MzMLParserState::Scan,
     b"processingMethod" => MzMLParserState::ProcessingMethod,
     b"activation" => MzMLParserState::Activation,
@@ -187,6 +189,8 @@ pub enum MzMLParserError {
         value: String,
         expected_type: String,
     },
+    #[error("Failed to convert dissociation energy term: {0}")]
+    DissociationEnergyError(#[source] #[from] DissociationEnergyConversionError),
     #[error("Attempting to resolve reference {missing_key} in {collection_name} from state {state} failed")]
     MissingReferenceError {
         state: MzMLParserState,
@@ -357,7 +361,11 @@ pub trait CVParamParse: XMLParseBase {
                                 reader_position, e
                             )
                         });
-                        unit = Unit::from_name(&v);
+                        // Files may use an older name, so only the accession is known
+                        match Unit::from_name(&v) {
+                            Unit::Unknown => {}
+                            known => unit = known,
+                        }
                     }
                     b"unitAccession" => {
                         let v = attr
@@ -368,7 +376,10 @@ pub trait CVParamParse: XMLParseBase {
                                     reader_position, e
                                 )
                             });
-                        unit = Unit::from_accession(&v);
+                        match Unit::from_accession(&v) {
+                            Unit::Unknown => {}
+                            known => unit = known,
+                        }
                     }
                     b"unitCvRef" => {}
                     _ => {}
@@ -499,6 +510,19 @@ pub trait CVParamParse: XMLParseBase {
         }
         Ok(param)
     }
+}
+
+/// Elements that never hold anything are handled by `empty_element`, also when they are written
+/// with an end tag of their own, as in `<cvParam ...></cvParam>`
+pub(crate) fn is_empty_element(event: &BytesStart) -> bool {
+    matches!(
+        event.name().as_ref(),
+        b"cvParam"
+            | b"userParam"
+            | b"referenceableParamGroupRef"
+            | b"softwareRef"
+            | b"sourceFileRef"
+    )
 }
 
 /// SAX-style start/end/text/empty event handlers
@@ -1549,7 +1573,10 @@ impl FileMetadataBuilder<'_> {
                     }
                 }
             }
-            &_ => {}
+            // Any other element starts and ends here, such as `<software id="..." version="..."/>`
+            _ => {
+                self.start_element(event, state)?;
+            }
         }
         Ok(state)
     }
@@ -1637,7 +1664,23 @@ pub fn build_spectrum_index<R: SeekRead>(
     spectrum_index: &mut OffsetIndex,
     buffer: &mut Bytes,
 ) -> io::Result<u64> {
-    build_spectrum_index_impl(handle, spectrum_index, buffer, false)
+    build_index_impl(handle, spectrum_index, None, buffer, false)
+}
+
+/// Like [`build_spectrum_index`], but also indexes each `<chromatogram>` XML element.
+pub(crate) fn build_record_index<R: SeekRead>(
+    handle: &mut io::BufReader<R>,
+    spectrum_index: &mut OffsetIndex,
+    chromatogram_index: &mut OffsetIndex,
+    buffer: &mut Bytes,
+) -> io::Result<u64> {
+    build_index_impl(
+        handle,
+        spectrum_index,
+        Some(chromatogram_index),
+        buffer,
+        false,
+    )
 }
 
 #[cfg(feature = "imzml")]
@@ -1646,12 +1689,13 @@ pub(crate) fn try_build_spectrum_index<R: SeekRead>(
     spectrum_index: &mut OffsetIndex,
     buffer: &mut Bytes,
 ) -> io::Result<u64> {
-    build_spectrum_index_impl(handle, spectrum_index, buffer, true)
+    build_index_impl(handle, spectrum_index, None, buffer, true)
 }
 
-fn build_spectrum_index_impl<R: SeekRead>(
+fn build_index_impl<R: SeekRead>(
     handle: &mut io::BufReader<R>,
     spectrum_index: &mut OffsetIndex,
+    mut chromatogram_index: Option<&mut OffsetIndex>,
     buffer: &mut Bytes,
     stop_on_xml_error: bool,
 ) -> io::Result<u64> {
@@ -1668,9 +1712,13 @@ fn build_spectrum_index_impl<R: SeekRead>(
     loop {
         match reader.read_event_into(buffer) {
             Ok(Event::Start(ref e)) => {
-                let element_name = e.name();
-                if element_name.as_ref() == b"spectrum" {
-                    // Hit a spectrum, extract ID and save current offset
+                let index = match e.name().as_ref() {
+                    b"spectrum" => Some(&mut *spectrum_index),
+                    b"chromatogram" => chromatogram_index.as_deref_mut(),
+                    _ => None,
+                };
+                if let Some(index) = index {
+                    // Hit a record, extract ID and save current offset
                     for attr_parsed in e.attributes() {
                         match attr_parsed {
                             Ok(attr) => {
@@ -1682,7 +1730,7 @@ fn build_spectrum_index_impl<R: SeekRead>(
                                         })?
                                         .to_string();
                                     // This count is off by 2 because somehow the < and > bytes are removed?
-                                    spectrum_index.insert(
+                                    index.insert(
                                         scan_id,
                                         reader.buffer_position() - e.len() as u64 - 2,
                                     );
@@ -1695,9 +1743,10 @@ fn build_spectrum_index_impl<R: SeekRead>(
                 }
             }
             Ok(Event::End(ref e)) => {
-                let element_name = e.name();
-                if element_name.as_ref() == b"spectrumList" {
-                    break;
+                match e.name().as_ref() {
+                    b"spectrumList" if chromatogram_index.is_none() => break,
+                    b"run" => break,
+                    _ => {}
                 }
             }
             Ok(Event::Eof) => {
@@ -1718,8 +1767,27 @@ fn build_spectrum_index_impl<R: SeekRead>(
     trace!("Ended indexing scan at offset {offset}. Restoring starting position {start}");
     handle.seek(SeekFrom::Start(start))?;
     spectrum_index.init = true;
-    if spectrum_index.is_empty() {
+    let mut found = !spectrum_index.is_empty();
+    if let Some(index) = chromatogram_index {
+        index.init = true;
+        found |= !index.is_empty();
+    }
+    if !found {
         warn!("A spectrum index was built but no entries were found")
     }
     Ok(offset)
+}
+
+/// Give every self-closing element an end tag of its own. Each has to be on a line of its own.
+#[cfg(test)]
+pub(crate) fn with_end_tags(text: &str) -> String {
+    text.lines()
+        .map(|line| match line.strip_suffix("/>") {
+            Some(start) => {
+                let name = start.trim_start()[1..].split(' ').next().unwrap();
+                format!("{start}></{name}>\n")
+            }
+            None => format!("{line}\n"),
+        })
+        .collect()
 }
