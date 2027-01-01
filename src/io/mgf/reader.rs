@@ -557,10 +557,8 @@ pub(crate) trait MGFLineParsing<
                     // TODO
                 }
                 "CHARGE" => {
+                    // If PEPMASS has not been read yet, it will use `precursor_charge` when it is.
                     builder.precursor_charge = self.parse_charge(value);
-                    if builder.description.precursor.is_empty() {
-                        builder.description.precursor.push(Default::default());
-                    }
                     if let Some(ion) = builder
                         .description
                         .precursor

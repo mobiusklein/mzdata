@@ -384,6 +384,20 @@ mod test {
     }
 
     #[test]
+    fn test_precursor_charge_header_order() {
+        const MGF: &[u8] = b"BEGIN IONS\nTITLE=before\nCHARGE=2+\nPEPMASS=400 10\n100 10\nEND IONS\nBEGIN IONS\nTITLE=after\nPEPMASS=400 10\nCHARGE=2+\n100 10\nEND IONS\n";
+        let spectra: Vec<_> = MGFReader::new(io::Cursor::new(MGF)).collect();
+        assert_eq!(spectra.len(), 2);
+        for spectrum in spectra {
+            assert_eq!(spectrum.precursor_iter().count(), 1, "{}", spectrum.id());
+            let ion = spectrum.precursor().unwrap().ion().unwrap();
+            assert_eq!(ion.mz, 400.0);
+            assert_eq!(ion.intensity, 10.0);
+            assert_eq!(ion.charge, Some(2));
+        }
+    }
+
+    #[test]
     fn test_read_charged_complex() -> io::Result<()> {
         let fh = io::BufReader::new(fs::File::open("./test/data/processed_batch.mgf.gz")?);
         let fh = RestartableGzDecoder::new(fh);
