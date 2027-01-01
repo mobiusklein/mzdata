@@ -2664,10 +2664,15 @@ impl<
         Ok(self.spectrum_index.len() as u64)
     }
 
-    /// Builds an offset index to each `<spectrum>` XML element
+    /// Builds an offset index to each `<spectrum>` and `<chromatogram>` XML element
     /// by doing a fast pre-scan of the XML file.
     pub fn build_index(&mut self) -> io::Result<u64> {
-        super::build_spectrum_index(&mut self.handle, &mut self.spectrum_index, &mut self.buffer)
+        super::build_record_index(
+            &mut self.handle,
+            &mut self.spectrum_index,
+            &mut self.chromatogram_index,
+            &mut self.buffer,
+        )
     }
 }
 
@@ -3324,6 +3329,54 @@ mod test {
             .unwrap();
         assert_eq!(min_msn_idx, 142);
         assert_eq!(groups.len(), 188);
+        Ok(())
+    }
+
+    #[test]
+    fn test_empty_param_group() {
+        let text = fs::read_to_string("test/data/small.mzML").unwrap();
+        let end_tag = "</referenceableParamGroup>";
+        let start = text.find("<referenceableParamGroup ").unwrap();
+        let end = text.find(end_tag).unwrap() + end_tag.len();
+        for group in [
+            r#"<referenceableParamGroup id="CommonInstrumentParams"/>"#,
+            r#"<referenceableParamGroup id="CommonInstrumentParams"></referenceableParamGroup>"#,
+        ] {
+            let input = format!("{}{group}{}", &text[..start], &text[end..]);
+            let mut reader = MzMLReader::new(io::Cursor::new(&input));
+            let run = reader.run_description().unwrap();
+            assert_eq!(run.id.as_deref(), Some("small"));
+            assert_eq!(reader.instrument_configurations().len(), 2);
+            assert_eq!(reader.by_ref().count(), 48);
+        }
+    }
+
+    #[test]
+    fn test_build_index_finds_chromatograms() -> io::Result<()> {
+        let text = fs::read_to_string("test/data/small.mzML")?;
+        let between = |from: &str, to: &str| {
+            let start = text.find(from).unwrap();
+            start..text.find(to).unwrap() + to.len()
+        };
+        let unindexed = &text[between("<mzML ", "</mzML>")];
+        let no_spectra =
+            unindexed.replace(&text[between("<spectrumList ", "</spectrumList>")], "");
+
+        let mut reference = MzMLReader::open_path("test/data/small.mzML")?;
+        let expected = reference.get_chromatogram_by_id("TIC").unwrap();
+        for (input, n) in [(unindexed, 48), (&no_spectra, 0)] {
+            let mut reader = MzMLReader::new_indexed(io::Cursor::new(input));
+            assert_eq!(reader.len(), n);
+            assert_eq!(reader.by_ref().count(), n);
+            assert_eq!(reader.count_chromatograms(), 1);
+            for actual in [
+                reader.get_chromatogram_by_id("TIC").unwrap(),
+                reader.get_chromatogram_by_index(0).unwrap(),
+            ] {
+                assert_eq!(actual.time()?, expected.time()?);
+                assert_eq!(actual.intensity()?, expected.intensity()?);
+            }
+        }
         Ok(())
     }
 
