@@ -810,30 +810,51 @@ impl DissociationEnergyBuilderState {
         match term {
             DissociationEnergyTerm::CollisionEnergy
             | DissociationEnergyTerm::ElectronBeamEnergy => {
+                if let Some(e) = self.energy {
+                    log::warn!("Multiple collision energy terms found, previously had energy {e}, got {:?}|{}={:?}", param.curie(), param.name(), param.value())
+                }
                 self.energy = Some(param.value().to_f32()?);
                 self.default_unit(param, Unit::Electronvolt);
             }
             DissociationEnergyTerm::NormalizedCollisionEnergy => {
+                if let Some(e) = self.energy {
+                    log::warn!("Multiple collision energy terms found, previously had energy {e}, got {:?}|{}={:?}", param.curie(), param.name(), param.value())
+                }
                 self.energy = Some(param.value().to_f32()?);
                 self.default_unit(param, Unit::Percent);
             }
             DissociationEnergyTerm::CollisionEnergyRampStart => {
+                if let Some(e) = self.ramp_start {
+                    log::warn!("Multiple collision energy ramp start terms found, previously had energy {e}, got {:?}|{}={:?}", param.curie(), param.name(), param.value())
+                }
                 self.ramp_start = Some(param.value().to_f32()?);
                 self.default_unit(param, Unit::Electronvolt);
             }
             DissociationEnergyTerm::CollisionEnergyRampEnd => {
+                if let Some(e) = self.ramp_end {
+                    log::warn!("Multiple collision energy ramp end terms found, previously had energy {e}, got {:?}|{}={:?}", param.curie(), param.name(), param.value())
+                }
                 self.ramp_end = Some(param.value().to_f32()?);
                 self.default_unit(param, Unit::Electronvolt);
             }
             DissociationEnergyTerm::PercentCollisionEnergyRampStart => {
+                if let Some(e) = self.ramp_start {
+                    log::warn!("Multiple collision energy ramp start terms found, previously had energy {e}, got {:?}|{}={:?}", param.curie(), param.name(), param.value())
+                }
                 self.ramp_start = Some(param.value().to_f32()?);
                 self.default_unit(param, Unit::Percent);
             }
             DissociationEnergyTerm::PercentCollisionEnergyRampEnd => {
+                if let Some(e) = self.ramp_start {
+                    log::warn!("Multiple collision energy ramp start terms found, previously had energy {e}, got {:?}|{}={:?}", param.curie(), param.name(), param.value())
+                }
                 self.ramp_end = Some(param.value().to_f32()?);
                 self.default_unit(param, Unit::Percent);
             }
             DissociationEnergyTerm::SupplementalCollisionEnergy => {
+                if let Some(e) = self.supplemental {
+                    log::warn!("Multiple supplemental collision energy terms found, previously had energy {e}, got {:?}|{}={:?}", param.curie(), param.name(), param.value())
+                }
                 self.supplemental = Some(param.value().to_f32()?);
                 self.supplemental_unit = match param.unit() {
                     Unit::Unknown => {
@@ -850,6 +871,9 @@ impl DissociationEnergyBuilderState {
                 };
             }
             DissociationEnergyTerm::CollisionEnergySteps => {
+                if let Some(e) = self.steps.as_ref() {
+                    log::warn!("Multiple stepped collision energy terms found, previously had energy {e:?}, got {:?}|{}={:?}", param.curie(), param.name(), param.value())
+                }
                 let values: Result<Vec<_>, _> = param
                     .value()
                     .as_slice()
