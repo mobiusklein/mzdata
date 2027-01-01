@@ -67,10 +67,11 @@ enum BoundSet<T> {
 /// ```
 /// use mzdata_spectrum::{IsolationWindow, IsolationWindowBuilder};
 ///
-/// let state = IsolationWindowBuilder::default()
-///     .lower_offset(2.0)
+/// let mut state = IsolationWindowBuilder::default();
+///     state.lower_offset(2.0)
 ///     .upper_offset(3.0)
-///     .target(500.0).build();
+///     .target(500.0);
+/// let state = state.build();
 /// assert_eq!(state.lower_bound, 498.0);
 /// assert_eq!(state.upper_bound, 503.0);
 /// assert_eq!(state.target, 500.0);
