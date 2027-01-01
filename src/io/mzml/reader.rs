@@ -242,6 +242,15 @@ pub trait SpectrumBuilding<'a, C: CentroidLike, D: DeconvolutedCentroidLike, S: 
                 }
                 x if x
                     == unsafe {
+                        BinaryCompressionType::NumpressPICZstd
+                            .accession()
+                            .unwrap_unchecked()
+                    } =>
+                {
+                    self.set_current_compression(BinaryCompressionType::NumpressPICZstd);
+                }
+                x if x
+                    == unsafe {
                         BinaryCompressionType::NumpressSLOFZstd
                             .accession()
                             .unwrap_unchecked()
@@ -3660,6 +3669,7 @@ mod test {
             (1002748, BinaryCompressionType::NumpressSLOFZlib),
             (1003089, BinaryCompressionType::DeltaPrediction),
             (1003090, BinaryCompressionType::LinearPrediction),
+            (1003784, BinaryCompressionType::NumpressPICZstd),
         ];
 
         for (acc, term) in pairs {
