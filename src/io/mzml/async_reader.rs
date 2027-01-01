@@ -383,6 +383,17 @@ impl<
                             log::trace!("Expected element {expected}, found {_found}");
                         }
                     }
+                    XMLError::IllFormed(quick_xml::errors::IllFormedError::UnmatchedEndTag(tag))
+                        if tag == "spectrumList" || tag == "chromatogramList" =>
+                    {
+                        self.state = MzMLParserState::ParserError;
+                        let section = if tag == "spectrumList" {
+                            "spectrum"
+                        } else {
+                            "chromatogram"
+                        };
+                        self.error = Some(MzMLParserError::SectionOver(section).into());
+                    }
                     _ => {
                         self.error = Some(
                             MzMLParserError::IncompleteElementError(
@@ -453,7 +464,7 @@ impl<
         match self._parse_into(accumulator).await {
             // The spectra are over, and the next entry was a chromatogram
             Ok((_sz, accumulator)) if accumulator.is_chromatogram_entry() => {
-                Err(MzMLParserError::IncompleteSpectrum)
+                Err(MzMLParserError::SectionOver("spectrum"))
             }
             Ok((sz, accumulator)) => {
                 accumulator.into_spectrum(spectrum);
@@ -1231,6 +1242,21 @@ mod test {
             n += 1;
         }
         assert_eq!(n, 48);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_end_of_spectra() -> io::Result<()> {
+        let mut reader = MzMLReader::open_path("test/data/small.mzML").await?;
+        let mut spectrum = MultiLayerSpectrum::default();
+        for _ in 0..48 {
+            reader.read_into(&mut spectrum).await.unwrap();
+        }
+        // First the end of the list, then the chromatogram after it
+        for _ in 0..2 {
+            let end = reader.read_into(&mut spectrum).await;
+            assert!(matches!(end, Err(MzMLParserError::SectionOver("spectrum"))), "{end:?}");
+        }
         Ok(())
     }
 
