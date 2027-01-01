@@ -1174,6 +1174,26 @@ mod test {
     }
 
     #[tokio::test]
+    async fn test_empty_param_group() -> io::Result<()> {
+        let text = std::fs::read_to_string("test/data/small.mzML")?;
+        let end_tag = "</referenceableParamGroup>";
+        let start = text.find("<referenceableParamGroup ").unwrap();
+        let end = text.find(end_tag).unwrap() + end_tag.len();
+        let group = r#"<referenceableParamGroup id="CommonInstrumentParams"/>"#;
+        let input = format!("{}{group}{}", &text[..start], &text[end..]);
+
+        let mut reader = MzMLReader::new(std::io::Cursor::new(&input)).await;
+        let mut reference = MzMLReader::new(std::io::Cursor::new(&text)).await;
+        assert_eq!(reader.run.id, reference.run.id);
+        for _ in 0..48 {
+            let expected = reference.read_next().await.unwrap();
+            let actual = reader.read_next().await.unwrap();
+            assert_eq!(actual.description, expected.description);
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn test_spectrum_detail_level() -> io::Result<()> {
         use std::io::Cursor;
         let input = std::fs::read("test/data/small.mzML")?;

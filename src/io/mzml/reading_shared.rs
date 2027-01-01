@@ -1460,6 +1460,11 @@ impl FileMetadataBuilder<'_> {
                 }
                 Err(err) => return Err(err),
             },
+            // A group without parameters may be written as a self-closing element.
+            b"referenceableParamGroup" => {
+                self.start_element(event, state)?;
+                return Ok(state);
+            }
             b"softwareRef" => {
                 if state == MzMLParserState::InstrumentConfiguration {
                     let ic = self.instrument_configurations.last_mut().unwrap();
@@ -1639,7 +1644,23 @@ pub fn build_spectrum_index<R: SeekRead>(
     spectrum_index: &mut OffsetIndex,
     buffer: &mut Bytes,
 ) -> io::Result<u64> {
-    build_spectrum_index_impl(handle, spectrum_index, buffer, false)
+    build_index_impl(handle, spectrum_index, None, buffer, false)
+}
+
+/// Like [`build_spectrum_index`], but also indexes each `<chromatogram>` XML element.
+pub(crate) fn build_record_index<R: SeekRead>(
+    handle: &mut io::BufReader<R>,
+    spectrum_index: &mut OffsetIndex,
+    chromatogram_index: &mut OffsetIndex,
+    buffer: &mut Bytes,
+) -> io::Result<u64> {
+    build_index_impl(
+        handle,
+        spectrum_index,
+        Some(chromatogram_index),
+        buffer,
+        false,
+    )
 }
 
 #[cfg(feature = "imzml")]
@@ -1648,12 +1669,13 @@ pub(crate) fn try_build_spectrum_index<R: SeekRead>(
     spectrum_index: &mut OffsetIndex,
     buffer: &mut Bytes,
 ) -> io::Result<u64> {
-    build_spectrum_index_impl(handle, spectrum_index, buffer, true)
+    build_index_impl(handle, spectrum_index, None, buffer, true)
 }
 
-fn build_spectrum_index_impl<R: SeekRead>(
+fn build_index_impl<R: SeekRead>(
     handle: &mut io::BufReader<R>,
     spectrum_index: &mut OffsetIndex,
+    mut chromatogram_index: Option<&mut OffsetIndex>,
     buffer: &mut Bytes,
     stop_on_xml_error: bool,
 ) -> io::Result<u64> {
@@ -1670,9 +1692,13 @@ fn build_spectrum_index_impl<R: SeekRead>(
     loop {
         match reader.read_event_into(buffer) {
             Ok(Event::Start(ref e)) => {
-                let element_name = e.name();
-                if element_name.as_ref() == b"spectrum" {
-                    // Hit a spectrum, extract ID and save current offset
+                let index = match e.name().as_ref() {
+                    b"spectrum" => Some(&mut *spectrum_index),
+                    b"chromatogram" => chromatogram_index.as_deref_mut(),
+                    _ => None,
+                };
+                if let Some(index) = index {
+                    // Hit a record, extract ID and save current offset
                     for attr_parsed in e.attributes() {
                         match attr_parsed {
                             Ok(attr) => {
@@ -1684,7 +1710,7 @@ fn build_spectrum_index_impl<R: SeekRead>(
                                         })?
                                         .to_string();
                                     // This count is off by 2 because somehow the < and > bytes are removed?
-                                    spectrum_index.insert(
+                                    index.insert(
                                         scan_id,
                                         reader.buffer_position() - e.len() as u64 - 2,
                                     );
@@ -1697,9 +1723,10 @@ fn build_spectrum_index_impl<R: SeekRead>(
                 }
             }
             Ok(Event::End(ref e)) => {
-                let element_name = e.name();
-                if element_name.as_ref() == b"spectrumList" {
-                    break;
+                match e.name().as_ref() {
+                    b"spectrumList" if chromatogram_index.is_none() => break,
+                    b"run" => break,
+                    _ => {}
                 }
             }
             Ok(Event::Eof) => {
@@ -1720,7 +1747,12 @@ fn build_spectrum_index_impl<R: SeekRead>(
     trace!("Ended indexing scan at offset {offset}. Restoring starting position {start}");
     handle.seek(SeekFrom::Start(start))?;
     spectrum_index.init = true;
-    if spectrum_index.is_empty() {
+    let mut found = !spectrum_index.is_empty();
+    if let Some(index) = chromatogram_index {
+        index.init = true;
+        found |= !index.is_empty();
+    }
+    if !found {
         warn!("A spectrum index was built but no entries were found")
     }
     Ok(offset)
