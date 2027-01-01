@@ -1392,7 +1392,9 @@ where
     }
 
     pub fn write_summary_chromatograms(&mut self) -> WriterResult {
-        if !self.wrote_summaries {
+        // Without spectra these are empty, and would replace a TIC that is already in the index
+        let only_chromatograms = self.spectrum_counter == 0 && self.chromatogram_counter > 0;
+        if !self.wrote_summaries && !only_chromatograms {
             self.write_chromatogram(&self.tic_collector.to_chromatogram())?;
             self.write_chromatogram(&self.bic_collector.to_chromatogram())?;
             self.wrote_summaries = true;
@@ -1407,7 +1409,7 @@ where
                 self.close_spectrum_list()?;
             }
             state if state < MzMLWriterState::SpectrumList => {
-                self.start_run()?;
+                // The spectrum list starts the run, too
                 self.start_spectrum_list()?;
                 self.close_spectrum_list()?;
             }
@@ -2394,6 +2396,22 @@ mod test {
         let written = write_all(&reader, &[], &[])?;
         assert!(!written.contains("<sourceFileList"));
         assert!(!written.contains("<componentList"));
+        Ok(())
+    }
+
+    #[test]
+    fn only_chromatograms() -> WriterResult {
+        let mut reader = MzMLReader::open_path("test/data/small.mzML")?;
+        let tic = reader.get_chromatogram_by_id("TIC").unwrap();
+        let written = write_all(&reader, &[], std::slice::from_ref(&tic))?;
+
+        let mut again = MzMLReader::new_indexed(io::Cursor::new(&written));
+        assert_eq!(again.by_ref().count(), 0);
+        assert_eq!(again.count_chromatograms(), 1);
+        let chromatogram = again.get_chromatogram_by_id("TIC").unwrap();
+        assert_eq!(chromatogram.time()?.len(), 48);
+        assert_eq!(chromatogram.time()?, tic.time()?);
+        assert_eq!(chromatogram.intensity()?, tic.intensity()?);
         Ok(())
     }
 
