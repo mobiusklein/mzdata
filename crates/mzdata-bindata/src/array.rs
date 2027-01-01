@@ -1203,6 +1203,9 @@ impl DataArray {
 
         use super::delta_encoding;
 
+        if bytestring.is_empty() {
+            return Self::compress_zstd(bytestring, dtype, shuffle);
+        }
         match dtype {
             BinaryDataArrayType::Unknown | BinaryDataArrayType::ASCII => {
                 Self::compress_zstd(bytestring, dtype, shuffle)
@@ -1302,6 +1305,9 @@ impl DataArray {
         use super::delta_decoding;
 
         let mut delta = Self::decompress_zstd(data, dtype, shuffle);
+        if delta.is_empty() {
+            return delta;
+        }
         match dtype {
             BinaryDataArrayType::Unknown | BinaryDataArrayType::ASCII => delta,
             BinaryDataArrayType::Float64 => {
@@ -1803,6 +1809,8 @@ mod test {
             BinaryCompressionType::NumpressSLOFZstd,
             #[cfg(feature = "zstd")]
             BinaryCompressionType::ShuffleZstd,
+            #[cfg(feature = "zstd")]
+            BinaryCompressionType::DeltaShuffleZstd,
             BinaryCompressionType::Zlib,
         ] {
             for dtype in [BinaryDataArrayType::Float32, BinaryDataArrayType::Float64] {
