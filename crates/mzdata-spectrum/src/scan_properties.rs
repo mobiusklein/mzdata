@@ -838,7 +838,7 @@ impl Precursor {
 
     /// Check if this precursor selection selected any ions
     pub fn has_ions(&self) -> bool {
-        self.ions.is_empty()
+        !self.ions.is_empty()
     }
 
     // /// Given a [`SpectrumSource`] object, look up the product scan in it.
