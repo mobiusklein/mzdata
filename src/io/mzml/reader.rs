@@ -9,9 +9,7 @@ use mzdata_param::curie;
 use mzdata_spectrum::{ActivationBuilder, IsolationWindowBuilder};
 use mzpeaks::{CentroidLike, CentroidPeak, DeconvolutedPeak};
 use quick_xml::{
-    escape::escape,
-    events::{BytesEnd, BytesStart, BytesText, Event},
-    Error as XMLError, Reader, XmlVersion,
+    Error as XMLError, Reader, XmlVersion, errors::IllFormedError, escape::escape, events::{BytesEnd, BytesStart, BytesText, Event},
 };
 use thiserror::Error;
 
@@ -61,6 +59,8 @@ pub trait SpectrumBuilding<'a, C: CentroidLike, D: DeconvolutedCentroidLike, S: 
 {
     /// Get the last isolation window being constructed
     fn isolation_window_mut(&mut self) -> &mut IsolationWindow;
+
+    fn isolation_window_builder(&mut self) -> &mut IsolationWindowBuilder;
 
     fn new_product(&mut self) -> &mut Product;
     fn product_isolation_window_mut(&mut self) -> &mut IsolationWindow;
@@ -446,9 +446,8 @@ pub trait SpectrumBuilding<'a, C: CentroidLike, D: DeconvolutedCentroidLike, S: 
 
     fn populate_isolation_window(
         param: Param,
-        window: &mut IsolationWindow,
+        window: &mut IsolationWindowBuilder,
     ) -> Result<(), MzMLParserError> {
-        let window = IsolationWindowBuilder(window);
         match param.curie() {
             // isolation window target m/z
             Some(curie!(MS:1000827)) => {
@@ -563,13 +562,13 @@ pub trait SpectrumBuilding<'a, C: CentroidLike, D: DeconvolutedCentroidLike, S: 
 
     /// Put a parameter-like instance into the current [`IsolationWindow`]
     fn fill_isolation_window(&mut self, param: Param) -> Result<(), MzMLParserError> {
-        let window = self.isolation_window_mut();
+        let window = self.isolation_window_builder();
         Self::populate_isolation_window(param, window)
     }
 
     /// Put a parameter-like instance into the current [`IsolationWindow`] from a [`Product`]
     fn fill_product_isolation_window(&mut self, param: Param) -> Result<(), MzMLParserError> {
-        let window = self.product_isolation_window_mut();
+        let window = self.isolation_window_builder();
         Self::populate_isolation_window(param, window)
     }
 
@@ -649,6 +648,7 @@ pub struct MzMLSpectrumBuilder<
     pub spectrum_data_processing_ref: Option<Box<str>>,
     pub reference_param_groups: Option<&'a HashMap<String, Vec<Param>>>,
     activation_builder: ActivationBuilder,
+    isolation_window_builder: IsolationWindowBuilder,
     entry_type: EntryType,
     centroid_type: PhantomData<C>,
     deconvoluted_type: PhantomData<D>,
@@ -678,6 +678,7 @@ impl<C: CentroidLike, D: DeconvolutedCentroidLike> Default for MzMLSpectrumBuild
             centroid_type: PhantomData,
             deconvoluted_type: PhantomData,
             activation_builder: Default::default(),
+            isolation_window_builder: Default::default()
         }
     }
 }
@@ -844,6 +845,10 @@ impl<'inner, C: CentroidLike, D: DeconvolutedCentroidLike>
     fn new_product(&mut self) -> &mut Product {
         self.products.push(Product::default());
         self.products.last_mut().unwrap()
+    }
+
+    fn isolation_window_builder(&mut self) -> &mut IsolationWindowBuilder {
+        &mut self.isolation_window_builder
     }
 }
 
@@ -1424,9 +1429,12 @@ impl<C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFro
                 MzMLParserState::PrecursorList => return Ok(MzMLParserState::Spectrum),
                 MzMLParserState::Precursor => return Ok(MzMLParserState::PrecursorList),
                 MzMLParserState::IsolationWindow => {
+                    let window = mem::take(self.isolation_window_builder()).build();
                     if matches!(state, MzMLParserState::ProductIsolationWindow) {
+                        *self.product_isolation_window_mut() = window;
                         return Ok(MzMLParserState::Product);
                     } else {
+                        *self.isolation_window_mut() = window;
                         return Ok(MzMLParserState::Precursor);
                     }
                 }
@@ -1786,7 +1794,7 @@ impl<
                     break;
                 }
                 Err(err) => match &err {
-                    XMLError::IllFormed(quick_xml::errors::IllFormedError::MismatchedEndTag {
+                    XMLError::IllFormed(IllFormedError::MismatchedEndTag {
                         expected,
                         found: _found,
                     }) => {
@@ -1939,10 +1947,11 @@ impl<
                     break;
                 }
                 Err(err) => match &err {
-                    XMLError::IllFormed(quick_xml::errors::IllFormedError::MismatchedEndTag {
+                    XMLError::IllFormed(IllFormedError::MismatchedEndTag {
                         expected,
                         found: _found,
                     }) => {
+                        log::trace!("Expected {expected}, found {_found}");
                         if expected.is_empty() && self.state == MzMLParserState::Resume {
                             continue;
                         } else {
@@ -1954,7 +1963,17 @@ impl<
                             log::trace!("Expected element {expected}, found {_found}");
                         }
                     }
+                    XMLError::IllFormed(IllFormedError::UnmatchedEndTag(tag)) if (tag == "chromatogramList" || tag == "spectrumList") => {
+                        // log::error!("list tag found in state {0}", self.state);
+                        self.state = MzMLParserState::ParserError;
+                        if tag.starts_with("chrom") {
+                            self.error = Some(Box::new(MzMLParserError::SectionOver("chromatogram")))
+                        } else {
+                            self.error = Some(Box::new(MzMLParserError::SectionOver("spectrum")))
+                        }
+                    }
                     e => {
+                        log::trace!("Error {e} {e:?}");
                         self.error = Some(Box::new(MzMLParserError::IncompleteElementError(
                             e.to_string(),
                             self.state,
@@ -2031,6 +2050,7 @@ impl<
                 match &err {
                     MzMLParserError::EOF => {}
                     MzMLParserError::IncompleteElementError(_err, MzMLParserState::Resume) => {}
+                    MzMLParserError::SectionOver(_) => {}
                     err => log::error!("Error while reading mzML spectrum: {err}"),
                 };
                 Err(err)
@@ -2054,7 +2074,7 @@ impl<
             }
             Err(err) => {
                 match err {
-                    MzMLParserError::EOF => {}
+                    MzMLParserError::EOF | MzMLParserError::SectionOver(_) => {}
                     err => {
                         trace!("Failed to read next spectrum: {err}");
                     }
@@ -2266,7 +2286,7 @@ impl<
                 }
                 Ok(_) => {}
                 Err(ref err) => match err {
-                    XMLError::IllFormed(quick_xml::errors::IllFormedError::MismatchedEndTag {
+                    XMLError::IllFormed(IllFormedError::MismatchedEndTag {
                         expected,
                         found: _found,
                     }) => {
@@ -3100,12 +3120,23 @@ mod test {
         let path = path::Path::new("./test/data/small.mzML");
         let mut reader = MzMLReaderType::<_, CentroidPeak, DeconvolutedPeak>::open_path(path)?;
         let mut counter = 0;
+        // use an externally managed iterator, not the reader's own iterator trait
         for scan in reader.iter().start_from_index(30).expect("Seek failed") {
             counter += 1;
             assert!(scan.index() >= 30);
         }
         let n = reader.len();
         assert_eq!(n, counter + 30);
+
+        // now exhaust the reader
+        reader.reset();
+        let mut i = 0;
+        while let Some(_) = reader.next() { i += 1 }
+        // jump the reader back to the beginning and re-traverse it.
+        let reread_count = reader.start_from_index(0)?.count();
+
+        assert_eq!(n, i);
+        assert_eq!(n, reread_count);
         Ok(())
     }
 
@@ -3407,6 +3438,25 @@ mod test {
         assert_eq!(scans[0], expected.next().unwrap().acquisition().scans[0]);
         assert_eq!(scans[1].spectrum_reference.as_deref(), Some("frame=2 scan=648"));
         assert_eq!(reader.count(), 47);
+
+    #[test]
+    fn test_older_unit_name() {
+        let text = fs::read_to_string("test/data/small.mzML").unwrap();
+        // ThermoRawFileParser and Proteome Discoverer write the older name of this unit
+        for unit in [
+            r#"unitAccession="MS:1000131" unitName="number of counts""#,
+            r#"unitName="number of counts" unitAccession="MS:1000131""#,
+        ] {
+            let current = r#"unitAccession="MS:1000131" unitName="number of detector counts""#;
+            let input = text.replace(current, unit);
+            let spectrum = MzMLReader::new(io::Cursor::new(&input)).next().unwrap();
+            let arrays = spectrum.raw_arrays().unwrap();
+            let array = arrays.get(&ArrayType::IntensityArray).unwrap();
+            assert_eq!(array.unit, Unit::DetectorCounts, "{unit}");
+            let mut params = spectrum.params().iter();
+            let param = params.find(|p| p.name == "base peak intensity");
+            assert_eq!(param.unwrap().unit, Unit::DetectorCounts, "{unit}");
+        }
     }
 
     #[test]
@@ -3839,6 +3889,7 @@ mod test {
         builder
             .fill_param_into(param.into(), MzMLParserState::IsolationWindow)
             .unwrap();
+        builder.end_element(&BytesEnd::new("isolationWindow"), MzMLParserState::IsolationWindow).unwrap();
         assert_eq!(builder.isolation_window_mut().target, 50.0);
         assert_eq!(builder.isolation_window_mut().unit(), Unit::MZ);
 
@@ -3852,6 +3903,7 @@ mod test {
         builder
             .fill_param_into(param.into(), MzMLParserState::IsolationWindow)
             .unwrap();
+        builder.end_element(&BytesEnd::new("isolationWindow"), MzMLParserState::IsolationWindow).unwrap();
         assert_eq!(builder.isolation_window_mut().lower_bound, 48.0);
         let param = ControlledVocabulary::MS.const_param(
             "isolation window upper limit",
@@ -3862,6 +3914,7 @@ mod test {
         builder
             .fill_param_into(param.into(), MzMLParserState::IsolationWindow)
             .unwrap();
+        builder.end_element(&BytesEnd::new("isolationWindow"), MzMLParserState::IsolationWindow).unwrap();
         assert_eq!(builder.isolation_window_mut().upper_bound, 52.0);
     }
 

@@ -11,7 +11,10 @@ use crate::params::{
     AccessionIntCode, CURIE, ControlledVocabulary, Param, ParamDescribed, ParamLike, ParamValue,
     Unit,
 };
-use mzdata_meta::{DissociationEnergy, DissociationEnergyBuilderState, DissociationEnergyConversionError, DissociationMethodTerm};
+use mzdata_meta::{
+    DissociationEnergy, DissociationEnergyBuilderState, DissociationEnergyConversionError,
+    DissociationMethodTerm,
+};
 use mzdata_param::{
     ParamList, ValueRef, curie, find_param_method, impl_param_described,
     impl_param_described_deferred,
@@ -46,10 +49,15 @@ impl Display for IsolationWindowState {
     }
 }
 
-#[derive(Debug)]
-/// A helper type that wraps an existing mutable reference to [`IsolationWindow`]
-/// that runs through a state machine updating fields depending upon the accumulated
-/// state of the isolation window.
+#[derive(Debug, Default, Clone, Copy)]
+enum BoundSet<T> {
+    #[default]
+    None,
+    Offset(T),
+    Explicit(T),
+}
+
+/// A helper type that aggregates state to eventually construct an [`IsolationWindow`].
 ///
 /// If relative offsets are used, they will materialize +/- relative to [`Self::target`].
 /// If the deprecated absolute limits are used, they are taken as-is. The relative and
@@ -59,167 +67,199 @@ impl Display for IsolationWindowState {
 /// ```
 /// use mzdata_spectrum::{IsolationWindow, IsolationWindowBuilder};
 ///
-/// let mut state = IsolationWindow::default();
-/// IsolationWindowBuilder(&mut state)
+/// let state = IsolationWindowBuilder::default()
 ///     .lower_offset(2.0)
 ///     .upper_offset(3.0)
-///     .target(500.0);
+///     .target(500.0).build();
 /// assert_eq!(state.lower_bound, 498.0);
 /// assert_eq!(state.upper_bound, 503.0);
 /// assert_eq!(state.target, 500.0);
 /// ```
-pub struct IsolationWindowBuilder<'a>(pub &'a mut IsolationWindow);
 
-impl<'a> IsolationWindowBuilder<'a> {
-    /// Get the current state of the isolation window
-    pub const fn flags(&self) -> IsolationWindowState {
-        self.0.flags
-    }
+#[derive(Debug, Default)]
+pub struct IsolationWindowBuilder {
+    lower_bound: BoundSet<f32>,
+    target: Option<f32>,
+    upper_bound: BoundSet<f32>,
+    flags: IsolationWindowState,
+    params: ParamList,
+    unit: Unit,
+}
 
-    /// Set the target value
-    pub const fn target(self, value: f32) -> Self {
-        self.0.target = value;
-        self.0.flags = match self.0.flags {
-            IsolationWindowState::Unknown => IsolationWindowState::Complete,
-            IsolationWindowState::Explicit => IsolationWindowState::Complete,
-            IsolationWindowState::Offset => {
-                if self.0.lower_bound != 0.0 {
-                    self.0.lower_bound = self.0.target - self.0.lower_bound;
-                }
-                if self.0.upper_bound != 0.0 {
-                    self.0.upper_bound += self.0.target;
-                }
-                IsolationWindowState::Complete
-            }
-            IsolationWindowState::Complete => IsolationWindowState::Complete,
-            IsolationWindowState::NoIsolation => IsolationWindowState::NoIsolation,
-        };
-        self
-    }
-
+impl IsolationWindowBuilder {
     /// Set the lower offset relative to the [`Self::target`]
-    ///
-    /// # Panics
-    /// If one of the bounds is already explicit and the target is not specified
-    pub const fn lower_offset(self, lower_bound: f32) -> Self {
-        match self.0.flags {
-            IsolationWindowState::Unknown => {
-                self.0.flags = IsolationWindowState::Offset;
-                self.0.lower_bound = lower_bound;
+    pub fn lower_offset(&mut self, lower_bound: f32) -> &mut Self {
+        match self.lower_bound {
+            BoundSet::Offset(value) | BoundSet::Explicit(value) => {
+                log::error!(
+                    "Received multiple values for isolation window lower offset, had {value}, got {:?}",
+                    self.lower_bound
+                );
+                self.lower_bound = BoundSet::Offset(lower_bound)
             }
-            // The other offset came first; keep waiting for the target to resolve both.
-            IsolationWindowState::Offset => {
-                self.0.lower_bound = lower_bound;
+            BoundSet::None => {
+                self.lower_bound = BoundSet::Offset(lower_bound);
             }
-            IsolationWindowState::Complete => {
-                self.0.lower_bound = self.0.target - lower_bound;
-            }
-            IsolationWindowState::Explicit => {
-                if self.0.target == 0.0 {
-                    panic!(
-                        "Mixed relative and absolute isolation window bounds could not be resolvd. Explicit and relative bounds specified before target"
-                    );
-                } else {
-                    self.0.lower_bound = self.0.target - lower_bound;
-                }
-            }
-            _ => {}
         }
         self
     }
 
     /// Set the upper offset relative to the [`Self::target`]
-    ///
-    /// # Panics
-    /// If one of the bounds is already explicit and the target is not specified
-    pub const fn upper_offset(self, upper_bound: f32) -> Self {
-        match self.0.flags {
-            IsolationWindowState::Unknown => {
-                self.0.flags = IsolationWindowState::Offset;
-                self.0.upper_bound = upper_bound;
+    pub fn upper_offset(&mut self, upper_bound: f32) -> &mut Self {
+        match self.upper_bound {
+            BoundSet::Offset(value) | BoundSet::Explicit(value) => {
+                log::error!(
+                    "Received multiple values for isolation window upper offset, had {value}, got {:?}",
+                    self.upper_bound
+                );
+                self.upper_bound = BoundSet::Offset(upper_bound)
             }
-            IsolationWindowState::Offset => {
-                self.0.upper_bound = upper_bound;
+            BoundSet::None => {
+                self.upper_bound = BoundSet::Offset(upper_bound);
             }
-            IsolationWindowState::Complete => {
-                self.0.upper_bound = self.0.target + upper_bound;
-            }
-            IsolationWindowState::Explicit => {
-                if self.0.target == 0.0 {
-                    panic!(
-                        "Mixed relative and absolute isolation window bounds could not be resolvd. Explicit and relative bounds specified before target"
-                    );
-                } else {
-                    self.0.upper_bound = self.0.target + upper_bound;
-                }
-            }
-            _ => {}
-        }
-        self
-    }
-
-    /// Set the explicit lower limit
-    pub const fn lower_limit(self, lower_bound: f32) -> Self {
-        match self.0.flags {
-            IsolationWindowState::Unknown
-            | IsolationWindowState::Explicit
-            | IsolationWindowState::Complete
-            | IsolationWindowState::Offset => {
-                self.0.flags = IsolationWindowState::Explicit;
-                self.0.lower_bound = lower_bound;
-                if self.0.upper_bound != 0.0 && self.0.target != 0.0 {
-                    self.0.flags = IsolationWindowState::Complete
-                }
-            }
-            IsolationWindowState::NoIsolation => {}
         }
         self
     }
 
     /// Set the explicit upper limit
-    pub const fn upper_limit(self, upper_bound: f32) -> Self {
-        if matches!(
-            self.0.flags,
-            IsolationWindowState::Unknown
-                | IsolationWindowState::Explicit
-                | IsolationWindowState::Offset
-                | IsolationWindowState::Complete
-        ) {
-            self.0.flags = IsolationWindowState::Explicit;
-            self.0.upper_bound = upper_bound;
-            if self.0.lower_bound != 0.0 && self.0.target != 0.0 {
-                self.0.flags = IsolationWindowState::Complete
+    pub fn upper_limit(&mut self, upper_bound: f32) -> &mut Self {
+        match self.upper_bound {
+            BoundSet::Offset(value) | BoundSet::Explicit(value) => {
+                log::error!(
+                    "Received multiple values for isolation window upper offset, had {value}, got {:?}",
+                    self.upper_bound
+                );
+                self.upper_bound = BoundSet::Explicit(upper_bound)
+            }
+            BoundSet::None => {
+                self.upper_bound = BoundSet::Explicit(upper_bound);
             }
         }
         self
     }
 
-    /// Set no isolation, MSe/all ions fragmentation
-    pub const fn no_isolation(self) -> Self {
-        self.0.flags = IsolationWindowState::NoIsolation;
+    /// Set the explicit lower limit
+    pub fn lower_limit(&mut self, lower_bound: f32) -> &mut Self {
+        match self.lower_bound {
+            BoundSet::Offset(value) | BoundSet::Explicit(value) => {
+                log::error!(
+                    "Received multiple values for isolation window lower offset, had {value}, got {:?}",
+                    self.lower_bound
+                );
+                self.lower_bound = BoundSet::Explicit(lower_bound)
+            }
+            BoundSet::None => {
+                self.lower_bound = BoundSet::Explicit(lower_bound);
+            }
+        }
         self
     }
 
-    /// Check if the window is finished being configured
-    pub const fn is_complete(&self) -> bool {
-        matches!(
-            self.0.flags,
-            IsolationWindowState::Complete | IsolationWindowState::NoIsolation
-        )
+    /// Set the target value
+    pub fn target(&mut self, target: f32) -> &mut Self {
+        match self.target.as_mut() {
+            Some(value) => {
+                log::error!(
+                    "Received multiple values for isolation window target, had {value}, got {target}"
+                );
+            }
+            None => self.target = Some(target),
+        }
+        self
+    }
+
+    /// Set no isolation, MSe/all ions fragmentation
+    pub const fn no_isolation(&mut self) -> &mut Self {
+        self.flags = IsolationWindowState::NoIsolation;
+        self
     }
 
     /// Set the isolation window unit
-    pub const fn unit(self, unit: Unit) -> Self {
+    pub const fn unit(&mut self, unit: Unit) -> &mut Self {
         if unit.is_unknown() {
             return self;
         }
-        *self.0.unit_mut() = unit;
+        self.unit = unit;
         self
     }
 
-    pub fn param(self, param: Param) -> Self {
-        self.0.add_param(param);
+    /// Add a [`Param`]
+    pub fn param(&mut self, param: Param) -> &mut Self {
+        self.params.add_param(param);
         self
+    }
+
+    /// Consume the builder to create an [`IsolationWindow`]
+    pub fn build(self) -> IsolationWindow {
+        let mut state = IsolationWindow::default();
+        state.flags = self.flags;
+        state.unit = self.unit;
+        if !self.params.is_empty() {
+            state.params = Some(Box::new(self.params))
+        }
+        if let Some(target) = self.target {
+            state.target = target;
+            let mut i = 2;
+            match self.lower_bound {
+                BoundSet::None => {
+                    i -= 1;
+                    state.lower_bound = target;
+                },
+                BoundSet::Offset(lower) => state.lower_bound = target - lower,
+                BoundSet::Explicit(lower) => state.lower_bound = lower,
+            }
+
+            match self.upper_bound {
+                BoundSet::None => {
+                    i -= 1;
+                    state.upper_bound = target;
+                },
+                BoundSet::Offset(upper) => state.upper_bound = target + upper,
+                BoundSet::Explicit(upper) => state.upper_bound = upper,
+            }
+
+            if !matches!(state.flags, IsolationWindowState::NoIsolation) {
+                if i == 2 {
+                    state.flags = IsolationWindowState::Complete;
+                } else {
+                    if matches!(self.lower_bound, BoundSet::Offset(_))
+                        || matches!(self.upper_bound, BoundSet::Offset(_))
+                    {
+                        state.flags = IsolationWindowState::Offset;
+                    } else if matches!(self.lower_bound, BoundSet::Explicit(_))
+                        || matches!(self.upper_bound, BoundSet::Explicit(_))
+                    {
+                        state.flags = IsolationWindowState::Explicit;
+                    }
+                }
+            }
+        } else {
+            match self.lower_bound {
+                BoundSet::None => {}
+                BoundSet::Offset(lower) => log::warn!(
+                    "Building isolation window without target, got relative lower offset {0} without target",
+                    lower
+                ),
+                BoundSet::Explicit(lower) => state.lower_bound = lower,
+            }
+
+            match self.upper_bound {
+                BoundSet::None => {}
+                BoundSet::Offset(upper) => log::warn!(
+                    "Building isolation window without target, got relative upper offset {0} without target",
+                    upper
+                ),
+                BoundSet::Explicit(upper) => state.upper_bound = upper,
+            }
+        }
+
+        state
+    }
+}
+
+impl From<IsolationWindowBuilder> for IsolationWindow {
+    fn from(value: IsolationWindowBuilder) -> Self {
+        value.build()
     }
 }
 
@@ -671,8 +711,15 @@ pub struct ActivationBuilder {
 
 impl ActivationBuilder {
     /// Consume a [`Param`] and update internal state, routing it to one of the relevant accumulators
-    pub fn param<T: ParamLike + Into<Param>>(&mut self, p: T) -> Result<(), DissociationEnergyConversionError> {
-        if let Some(t) = p.curie().as_ref().and_then(DissociationMethodTerm::from_curie) {
+    pub fn param<T: ParamLike + Into<Param>>(
+        &mut self,
+        p: T,
+    ) -> Result<(), DissociationEnergyConversionError> {
+        if let Some(t) = p
+            .curie()
+            .as_ref()
+            .and_then(DissociationMethodTerm::from_curie)
+        {
             self.methods.push(t);
         } else {
             if !self.energy.param_if(&p)? {
@@ -694,19 +741,19 @@ impl ActivationBuilder {
         let mut this = Activation::default();
         this.methods = self.methods;
         this.params = self.params;
-        this.energy = self.energy.build().or_else(|e| {
-            match e {
-                DissociationEnergyConversionError::NotEnergy(_) => {
-                    log::warn!("No dissociation energy provided for activation. Producing default.");
-                    Ok(DissociationEnergy::Energy { energy: 0.0, unit: Unit::Electronvolt })
-                },
-                _ => Err(e)
+        this.energy = self.energy.build().or_else(|e| match e {
+            DissociationEnergyConversionError::NotEnergy(_) => {
+                log::warn!("No dissociation energy provided for activation. Producing default.");
+                Ok(DissociationEnergy::Energy {
+                    energy: 0.0,
+                    unit: Unit::Electronvolt,
+                })
             }
+            _ => Err(e),
         })?;
         Ok(this)
     }
 }
-
 
 #[derive(Debug, Default, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -721,8 +768,16 @@ pub struct Activation {
 }
 
 impl Activation {
-    pub fn new(methods: Vec<DissociationMethodTerm>, energy: DissociationEnergy, params: ParamList) -> Self {
-        Self { methods, energy, params }
+    pub fn new(
+        methods: Vec<DissociationMethodTerm>,
+        energy: DissociationEnergy,
+        params: ParamList,
+    ) -> Self {
+        Self {
+            methods,
+            energy,
+            params,
+        }
     }
 
     /// Create a new [`ActivationBuilder`] to incrementally construct an [`Activation`]
@@ -776,9 +831,7 @@ impl Activation {
 
     /// Get the first supplemental method, if one exists
     pub fn supplemental_method(&self) -> Option<&DissociationMethodTerm> {
-        self.methods.iter().find(|t| {
-            t.is_supplemental()
-        })
+        self.methods.iter().find(|t| t.is_supplemental())
     }
 
     /// Check if multiple dissociation methods were used
@@ -1218,7 +1271,10 @@ impl ChromatogramType {
     /// Detect that a "chromatogram type" term mapping is actually a "time series", not coupled to the
     /// separation phase of the instrument
     pub fn is_time_series(&self) -> bool {
-        matches!(self, Self::VoltageTimeSeries | Self::ElectricCurrentTimeSeries)
+        matches!(
+            self,
+            Self::VoltageTimeSeries | Self::ElectricCurrentTimeSeries
+        )
     }
 
     /// Construct a [`ChromatogramType`] from a PSI-MS controlled vocabulary ID
@@ -1290,10 +1346,16 @@ impl ChromatogramType {
             Self::TotalIonCurrentChromatogram => CURIE::new(ControlledVocabulary::MS, 1000235),
             Self::BasePeakChromatogram => CURIE::new(ControlledVocabulary::MS, 1000628),
             Self::SelectedIonCurrentChromatogram => CURIE::new(ControlledVocabulary::MS, 1000627),
-            Self::SelectedIonMonitoringChromatogram => CURIE::new(ControlledVocabulary::MS, 1001472),
-            Self::SelectedReactionMonitoringChromatogram => CURIE::new(ControlledVocabulary::MS, 1001473),
+            Self::SelectedIonMonitoringChromatogram => {
+                CURIE::new(ControlledVocabulary::MS, 1001472)
+            }
+            Self::SelectedReactionMonitoringChromatogram => {
+                CURIE::new(ControlledVocabulary::MS, 1001473)
+            }
             Self::AbsorptionChromatogram => CURIE::new(ControlledVocabulary::MS, 1000812),
-            Self::ElectromagneticRadiationChromatogram => CURIE::new(ControlledVocabulary::MS, 1000811),
+            Self::ElectromagneticRadiationChromatogram => {
+                CURIE::new(ControlledVocabulary::MS, 1000811)
+            }
             Self::EmissionChromatogram => CURIE::new(ControlledVocabulary::MS, 1000813),
             Self::FlowRateChromatogram => CURIE::new(ControlledVocabulary::MS, 1003020),
             Self::PressureChromatogram => CURIE::new(ControlledVocabulary::MS, 1003019),
@@ -1304,6 +1366,29 @@ impl ChromatogramType {
             Self::DetectorSignalChromatogram => CURIE::new(ControlledVocabulary::MS, 1004078),
             Self::Unknown => CURIE::new(ControlledVocabulary::MS, 1000626),
         }
+    }
+
+    /// Convert this [`ChromatogramType`] to a [`Param`]
+    pub fn to_param(&self) -> Param {
+        let name = match self {
+            Self::TotalIonCurrentChromatogram => "total ion current chromatogram",
+            Self::BasePeakChromatogram => "basepeak chromatogram",
+            Self::SelectedIonCurrentChromatogram => "selected ion current chromatogram",
+            Self::SelectedIonMonitoringChromatogram => "selected ion monitoring chromatogram",
+            Self::SelectedReactionMonitoringChromatogram => "selected reaction monitoring chromatogram",
+            Self::AbsorptionChromatogram => "absorption chromatogram",
+            Self::ElectromagneticRadiationChromatogram => "electromagnetic radiation chromatogram",
+            Self::EmissionChromatogram => "emission chromatogram",
+            Self::FlowRateChromatogram => "flow rate chromatogram",
+            Self::PressureChromatogram => "pressure chromatogram",
+            Self::TemperatureChromatogram => "temperature chromatogram",
+            Self::VoltageTimeSeries => "voltage time series",
+            Self::ElectricCurrentTimeSeries => "electric current time series",
+            Self::SolventGradientChromatogram => "solvent gradient chromatogram",
+            Self::DetectorSignalChromatogram => "detector signal chromatogram",
+            Self::Unknown => "chromatogram type",
+        };
+        ControlledVocabulary::MS.param(self.to_curie(), name)
     }
 }
 
@@ -1382,16 +1467,17 @@ mod contains_tests {
 
     #[test]
     fn isolation_window_builder_target_only() {
-        let mut this = IsolationWindow::default();
-        let builder = IsolationWindowBuilder(&mut this);
+        let mut this: IsolationWindow;
+        let mut builder = IsolationWindowBuilder::default();
         builder.target(500.0);
+        this = builder.into();
         assert_eq!(this.target, 500.0);
         assert!(this.upper_bound.is_zero());
         assert!(this.lower_bound.is_zero());
 
-        this = IsolationWindow::default();
-        let builder = IsolationWindowBuilder(&mut this);
+        builder = IsolationWindowBuilder::default();
         builder.target(500.0).lower_offset(2.0);
+        this = builder.into();
         assert_eq!(this.target, 500.0);
         assert!(this.upper_bound.is_zero());
         assert_eq!(this.lower_bound, 498.0);
@@ -1401,7 +1487,10 @@ mod contains_tests {
     fn chromatogram_type_curie_round_trip() {
         let pairs = [
             (1001472, ChromatogramType::SelectedIonMonitoringChromatogram),
-            (1001473, ChromatogramType::SelectedReactionMonitoringChromatogram),
+            (
+                1001473,
+                ChromatogramType::SelectedReactionMonitoringChromatogram,
+            ),
             (1004072, ChromatogramType::VoltageTimeSeries),
             (1004074, ChromatogramType::ElectricCurrentTimeSeries),
             (1004076, ChromatogramType::SolventGradientChromatogram),
@@ -1447,5 +1536,23 @@ mod contains_tests {
             !window.contains(2500.0_f64),
             "above the upper bound (the old bug returned true here)"
         );
+    }
+
+    #[test]
+    fn isolation_window_builder_is_order_invariant() {
+        let mut window = IsolationWindowBuilder::default();
+        window.lower_offset(0.0).target(50.0).upper_limit(100.0);
+        let window = window.build();
+        assert_eq!(window.lower_bound, 50.0);
+        assert_eq!(window.upper_bound, 100.0);
+        assert_eq!(window.target, 50.0);
+
+        let mut window2 = IsolationWindowBuilder::default();
+        window2.target(50.0).upper_offset(0.0);
+        let window2 = window2.build();
+        assert_eq!(window2.lower_bound, 50.0);
+        assert_eq!(window2.upper_bound, 50.0);
+        assert_eq!(window2.target, 50.0);
+
     }
 }
