@@ -32,7 +32,9 @@ pub use quick_xml::errors::Error as XMLError;
 
 pub(crate) use reading_shared::build_record_index;
 #[cfg(feature = "imzml")]
-pub(crate) use reading_shared::try_build_spectrum_index;
+pub(crate) use reading_shared::{is_empty_element, try_build_spectrum_index};
+#[cfg(all(test, feature = "imzml"))]
+pub(crate) use reading_shared::with_end_tags;
 
 #[allow(unused)]
 pub(crate) use reading_shared::{IncrementingIdMap, ParserResult};

@@ -46,8 +46,8 @@ use super::{
     super::offset_index::OffsetIndex,
     reader::{Bytes, MzMLSpectrumBuilder, SpectrumBuilding},
     reading_shared::{
-        FileMetadataBuilder, IncrementingIdMap, IndexParserState, MzMLIndexingError,
-        MzMLParserError, MzMLParserState, MzMLSAX, XMLParseBase,
+        is_empty_element, FileMetadataBuilder, IncrementingIdMap, IndexParserState,
+        MzMLIndexingError, MzMLParserError, MzMLParserState, MzMLSAX, XMLParseBase,
     },
 };
 
@@ -168,7 +168,7 @@ impl<
         };
         loop {
             match reader.read_event_into_async(&mut self.buffer).await {
-                Ok(Event::Start(ref e)) => {
+                Ok(Event::Start(ref e)) if !is_empty_element(e) => {
                     match accumulator.start_element(e, self.state) {
                         Ok(state) => {
                             self.state = state;
@@ -207,7 +207,7 @@ impl<
                         }
                     };
                 }
-                Ok(Event::Empty(ref e)) => {
+                Ok(Event::Empty(ref e) | Event::Start(ref e)) => {
                     match accumulator.empty_element(e, self.state, reader.buffer_position() as usize) {
                         Ok(state) => {
                             self.state = state;
@@ -301,7 +301,7 @@ impl<
         loop {
             let event = reader.read_event_into_async(&mut self.buffer).await;
             match event {
-                Ok(Event::Start(ref e)) => {
+                Ok(Event::Start(ref e)) if !is_empty_element(e) => {
                     match accumulator.start_element(e, self.state) {
                         Ok(state) => {
                             if state == MzMLParserState::ParserError {
@@ -346,7 +346,7 @@ impl<
                         }
                     };
                 }
-                Ok(Event::Empty(ref e)) => {
+                Ok(Event::Empty(ref e) | Event::Start(ref e)) => {
                     match accumulator.empty_element(e, self.state, reader.buffer_position() as usize) {
                         Ok(state) => {
                             self.state = state;
@@ -1147,6 +1147,7 @@ impl<
 mod test {
     use std::path;
 
+    use super::super::reading_shared::with_end_tags;
     use super::*;
     use tokio::{fs, io};
 
@@ -1182,6 +1183,28 @@ mod test {
                 }
             }
         }
+    }
+
+    #[cfg(feature = "async")]
+    #[tokio::test]
+    async fn test_empty_elements_with_end_tags() -> io::Result<()> {
+        let text = with_end_tags(&fs::read_to_string("test/data/small.mzML").await?);
+        let mut expected = MzMLReader::open_path("test/data/small.mzML").await?;
+        let mut reader = MzMLReader::new(std::io::Cursor::new(&text)).await;
+        assert_eq!(reader.softwares(), expected.softwares());
+        assert_eq!(
+            reader.instrument_configurations(),
+            expected.instrument_configurations()
+        );
+        for _ in 0..48 {
+            let a = reader.read_next().await.unwrap();
+            let b = expected.read_next().await.unwrap();
+            assert_eq!(a.description(), b.description());
+            let (a, b) = (a.arrays.unwrap(), b.arrays.unwrap());
+            assert_eq!(a.mzs()?, b.mzs()?);
+            assert_eq!(a.intensities()?, b.intensities()?);
+        }
+        Ok(())
     }
 
     #[tokio::test]

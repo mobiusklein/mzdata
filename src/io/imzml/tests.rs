@@ -158,6 +158,27 @@ mod test {
     }
 
     #[test]
+    fn test_empty_elements_with_end_tags() -> io::Result<()> {
+        use std::io::Cursor;
+
+        let xml = std::fs::read("test/data/imaging/Example_Continuous.imzML")?;
+        let xml = String::from_utf8_lossy(&xml);
+        let ibd = std::fs::read("test/data/imaging/Example_Continuous.ibd")?;
+        let mut expected = ImzMLReader::try_new(Cursor::new(xml.as_bytes()), Cursor::new(&ibd))?;
+        let xml = crate::io::mzml::with_end_tags(&xml);
+        let mut reader = ImzMLReader::try_new(Cursor::new(&xml), Cursor::new(&ibd))?;
+        for _ in 0..9 {
+            let a = reader.read_next().unwrap();
+            let b = expected.read_next().unwrap();
+            assert_eq!(a.description, b.description);
+            let (a, b) = (a.arrays.unwrap(), b.arrays.unwrap());
+            assert_eq!(a.mzs()?, b.mzs()?);
+            assert_eq!(a.intensities()?, b.intensities()?);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn test_imzml_read_operation() -> io::Result<()> {
         let mut reader = ImzMLReader::open_path("test/data/imaging/Example_Continuous.imzML")?;
         let spec = reader.get_spectrum_by_index(0).unwrap();

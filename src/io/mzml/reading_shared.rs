@@ -512,6 +512,19 @@ pub trait CVParamParse: XMLParseBase {
     }
 }
 
+/// Elements that never hold anything are handled by `empty_element`, also when they are written
+/// with an end tag of their own, as in `<cvParam ...></cvParam>`
+pub(crate) fn is_empty_element(event: &BytesStart) -> bool {
+    matches!(
+        event.name().as_ref(),
+        b"cvParam"
+            | b"userParam"
+            | b"referenceableParamGroupRef"
+            | b"softwareRef"
+            | b"sourceFileRef"
+    )
+}
+
 /// SAX-style start/end/text/empty event handlers
 pub trait MzMLSAX {
     /// Called on opening tag of an XML element
@@ -1469,11 +1482,6 @@ impl FileMetadataBuilder<'_> {
                 }
                 Err(err) => return Err(err),
             },
-            // A group without parameters may be written as a self-closing element.
-            b"referenceableParamGroup" => {
-                self.start_element(event, state)?;
-                return Ok(state);
-            }
             b"softwareRef" => {
                 if state == MzMLParserState::InstrumentConfiguration {
                     let ic = self.instrument_configurations.last_mut().unwrap();
@@ -1565,7 +1573,10 @@ impl FileMetadataBuilder<'_> {
                     }
                 }
             }
-            &_ => {}
+            // Any other element starts and ends here, such as `<software id="..." version="..."/>`
+            _ => {
+                self.start_element(event, state)?;
+            }
         }
         Ok(state)
     }
@@ -1765,4 +1776,18 @@ fn build_index_impl<R: SeekRead>(
         warn!("A spectrum index was built but no entries were found")
     }
     Ok(offset)
+}
+
+/// Give every self-closing element an end tag of its own. Each has to be on a line of its own.
+#[cfg(test)]
+pub(crate) fn with_end_tags(text: &str) -> String {
+    text.lines()
+        .map(|line| match line.strip_suffix("/>") {
+            Some(start) => {
+                let name = start.trim_start()[1..].split(' ').next().unwrap();
+                format!("{start}></{name}>\n")
+            }
+            None => format!("{line}\n"),
+        })
+        .collect()
 }
