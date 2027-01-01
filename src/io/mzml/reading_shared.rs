@@ -505,6 +505,19 @@ pub trait CVParamParse: XMLParseBase {
     }
 }
 
+/// Elements that never hold anything are handled by `empty_element`, also when they are written
+/// with an end tag of their own, as in `<cvParam ...></cvParam>`
+pub(crate) fn is_empty_element(event: &BytesStart) -> bool {
+    matches!(
+        event.name().as_ref(),
+        b"cvParam"
+            | b"userParam"
+            | b"referenceableParamGroupRef"
+            | b"softwareRef"
+            | b"sourceFileRef"
+    )
+}
+
 /// SAX-style start/end/text/empty event handlers
 pub trait MzMLSAX {
     /// Called on opening tag of an XML element
@@ -1758,4 +1771,18 @@ fn build_index_impl<R: SeekRead>(
         warn!("A spectrum index was built but no entries were found")
     }
     Ok(offset)
+}
+
+/// Write each `<cvParam .../>` of an mzML file as `<cvParam ...></cvParam>`, and so on
+#[cfg(test)]
+pub(crate) fn with_end_tags(text: &str) -> String {
+    text.lines()
+        .map(|line| match line.strip_suffix("/>") {
+            Some(start) => {
+                let name = start.trim_start()[1..].split(' ').next().unwrap();
+                format!("{start}></{name}>\n")
+            }
+            None => format!("{line}\n"),
+        })
+        .collect()
 }

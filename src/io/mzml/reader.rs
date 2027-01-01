@@ -17,7 +17,7 @@ use thiserror::Error;
 
 use crate::{
     io::{
-        mzml::reading_shared::{tag_to_state, ArrayTypesCollector},
+        mzml::reading_shared::{is_empty_element, tag_to_state, ArrayTypesCollector},
         traits::{ArrayTypeDiscovery, ReinterpretPeakTypesError},
         utils::DetailLevel,
         Generic3DIonMobilityFrameSource, IntoIonMobilityFrameSource,
@@ -1717,7 +1717,7 @@ impl<
         };
         loop {
             match reader.read_event_into(&mut self.buffer) {
-                Ok(Event::Start(ref e)) => {
+                Ok(Event::Start(ref e)) if !is_empty_element(e) => {
                     match accumulator.start_element(e, self.state) {
                         Ok(state) => {
                             self.state = state;
@@ -1763,7 +1763,7 @@ impl<
                         }
                     };
                 }
-                Ok(Event::Empty(ref e)) => {
+                Ok(Event::Empty(ref e) | Event::Start(ref e)) => {
                     match accumulator.empty_element(
                         e,
                         self.state,
@@ -1877,7 +1877,7 @@ impl<
 
         loop {
             match reader.read_event_into(&mut self.buffer) {
-                Ok(Event::Start(ref e)) => {
+                Ok(Event::Start(ref e)) if !is_empty_element(e) => {
                     if log::log_enabled!(log::Level::Trace) {
                         log::trace!(
                             "Starting mzML element: {}",
@@ -1917,7 +1917,7 @@ impl<
                         Err(message) => err_state!(message),
                     };
                 }
-                Ok(Event::Empty(ref e)) => {
+                Ok(Event::Empty(ref e) | Event::Start(ref e)) => {
                     match accumulator.empty_element(
                         e,
                         self.state,
@@ -2242,10 +2242,10 @@ impl<
         let mut state = self.state;
         loop {
             match reader.read_event_into(&mut self.buffer) {
-                Ok(Event::Start(ref e)) => {
+                Ok(Event::Start(ref e)) if !is_empty_element(e) => {
                     state = accumulator.start_element(e, state)?;
                 }
-                Ok(Event::Empty(ref e)) => {
+                Ok(Event::Empty(ref e) | Event::Start(ref e)) => {
                     accumulator.empty_element(e, state, reader.buffer_position() as usize)?;
                 }
                 Ok(Event::End(ref e)) => {
@@ -2782,6 +2782,7 @@ impl<
 
 #[cfg(test)]
 mod test {
+    use super::super::reading_shared::with_end_tags;
     use super::*;
     use crate::io::traits::SpectrumGrouping;
     use crate::params::ControlledVocabulary;
@@ -3349,6 +3350,33 @@ mod test {
             assert_eq!(reader.instrument_configurations().len(), 2);
             assert_eq!(reader.by_ref().count(), 48);
         }
+    }
+
+    #[test]
+    fn test_empty_elements_with_end_tags() -> io::Result<()> {
+        let text = with_end_tags(&fs::read_to_string("test/data/small.mzML")?);
+        let mut expected = MzMLReader::open_path("test/data/small.mzML")?;
+        let mut reader = MzMLReader::new(io::Cursor::new(&text));
+        assert_eq!(reader.file_description(), expected.file_description());
+        assert_eq!(reader.softwares(), expected.softwares());
+        assert_eq!(reader.data_processings(), expected.data_processings());
+        assert_eq!(
+            reader.instrument_configurations(),
+            expected.instrument_configurations()
+        );
+        let types = reader.parse_array_types().unwrap().spectrum_counts;
+        assert_eq!(types, expected.parse_array_types().unwrap().spectrum_counts);
+
+        let mut n = 0;
+        for (a, b) in reader.by_ref().zip(expected.by_ref()) {
+            assert_eq!(a.description(), b.description());
+            let (a, b) = (a.arrays.unwrap(), b.arrays.unwrap());
+            assert_eq!(a.mzs()?, b.mzs()?);
+            assert_eq!(a.intensities()?, b.intensities()?);
+            n += 1;
+        }
+        assert_eq!(n, 48);
+        Ok(())
     }
 
     #[test]
