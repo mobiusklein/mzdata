@@ -1305,6 +1305,29 @@ impl ChromatogramType {
             Self::Unknown => CURIE::new(ControlledVocabulary::MS, 1000626),
         }
     }
+
+    /// Convert this [`ChromatogramType`] to a [`Param`]
+    pub fn to_param(&self) -> Param {
+        let name = match self {
+            Self::TotalIonCurrentChromatogram => "total ion current chromatogram",
+            Self::BasePeakChromatogram => "basepeak chromatogram",
+            Self::SelectedIonCurrentChromatogram => "selected ion current chromatogram",
+            Self::SelectedIonMonitoringChromatogram => "selected ion monitoring chromatogram",
+            Self::SelectedReactionMonitoringChromatogram => "selected reaction monitoring chromatogram",
+            Self::AbsorptionChromatogram => "absorption chromatogram",
+            Self::ElectromagneticRadiationChromatogram => "electromagnetic radiation chromatogram",
+            Self::EmissionChromatogram => "emission chromatogram",
+            Self::FlowRateChromatogram => "flow rate chromatogram",
+            Self::PressureChromatogram => "pressure chromatogram",
+            Self::TemperatureChromatogram => "temperature chromatogram",
+            Self::VoltageTimeSeries => "voltage time series",
+            Self::ElectricCurrentTimeSeries => "electric current time series",
+            Self::SolventGradientChromatogram => "solvent gradient chromatogram",
+            Self::DetectorSignalChromatogram => "detector signal chromatogram",
+            Self::Unknown => "chromatogram type",
+        };
+        ControlledVocabulary::MS.param(self.to_curie(), name)
+    }
 }
 
 /// A product ion isolated in lock-step from the precursor, as in selected reaction monitoring (SRM)
