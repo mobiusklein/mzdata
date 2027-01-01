@@ -401,14 +401,18 @@ impl<
             offset += self.buffer.len();
             self.buffer.clear();
             match self.state {
-                MzMLParserState::SpectrumDone | MzMLParserState::ParserError => {
+                MzMLParserState::SpectrumDone
+                | MzMLParserState::ChromatogramDone
+                | MzMLParserState::ParserError => {
                     break;
                 }
                 _ => {}
             };
         }
         match self.state {
-            MzMLParserState::SpectrumDone => Ok((offset, accumulator)),
+            MzMLParserState::SpectrumDone | MzMLParserState::ChromatogramDone => {
+                Ok((offset, accumulator))
+            }
             MzMLParserState::ParserError if self.error.is_some() => {
                 Err(self.error.take().map(|e| *e).unwrap())
             }
@@ -447,6 +451,10 @@ impl<
             _ => {}
         }
         match self._parse_into(accumulator).await {
+            // The spectra are over, and the next entry was a chromatogram
+            Ok((_sz, accumulator)) if accumulator.is_chromatogram_entry() => {
+                Err(MzMLParserError::IncompleteSpectrum)
+            }
             Ok((sz, accumulator)) => {
                 accumulator.into_spectrum(spectrum);
                 if self.detail_level == DetailLevel::Full {
@@ -464,7 +472,7 @@ impl<
     pub async fn read_next(&mut self) -> Option<MultiLayerSpectrum<C, D>> {
         let mut spectrum = MultiLayerSpectrum::<C, D>::default();
         match self.read_into(&mut spectrum).await {
-            Ok(_sz) => Some(spectrum),
+            Ok(_sz) => matches!(self.state, MzMLParserState::SpectrumDone).then_some(spectrum),
             Err(err) => {
                 debug!("Failed to read next spectrum: {err}");
                 None
@@ -1200,6 +1208,42 @@ mod test {
             let expected = reference.read_next().await.unwrap();
             let actual = reader.read_next().await.unwrap();
             assert_eq!(actual.description, expected.description);
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_get_chromatogram() -> io::Result<()> {
+        let mut reference = crate::MzMLReader::open_path("test/data/small.mzML")?;
+        let expected = reference.get_chromatogram_by_index(0).unwrap();
+
+        let mut reader = MzMLReader::open_path("test/data/small.mzML").await?;
+        let actual = reader.get_chromatogram_by_index(0).await.unwrap();
+        assert_eq!(actual.id(), expected.id());
+        assert_eq!(actual.time()?, expected.time()?);
+        assert_eq!(actual.intensity()?, expected.intensity()?);
+        assert_eq!(reader.read_next().await.unwrap().index(), 0);
+        assert!(reader.get_chromatogram_by_id("TIC").await.is_some());
+
+        let mut n = 1;
+        while let Some(spectrum) = reader.read_next().await {
+            assert_eq!(spectrum.index(), n);
+            n += 1;
+        }
+        assert_eq!(n, 48);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_only_chromatograms() -> io::Result<()> {
+        let text = std::fs::read_to_string("test/data/small.mzML")?;
+        let end_tag = "</spectrumList>";
+        let start = text.find("<spectrumList ").unwrap();
+        let end = text.find(end_tag).unwrap() + end_tag.len();
+        let input = format!("{}{}", &text[..start], &text[end..]);
+        let mut reader = MzMLReader::new(std::io::Cursor::new(&input)).await;
+        for _ in 0..5 {
+            assert!(reader.read_next().await.is_none());
         }
         Ok(())
     }
