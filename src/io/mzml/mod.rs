@@ -30,6 +30,7 @@ pub use reading_shared::{
 /// Re-exporting [`quick_xml::errors::Error`] for [`MzMLParserError`]
 pub use quick_xml::errors::Error as XMLError;
 
+pub(crate) use reading_shared::build_record_index;
 #[cfg(feature = "imzml")]
 pub(crate) use reading_shared::try_build_spectrum_index;
 
