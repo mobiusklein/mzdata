@@ -1450,6 +1450,26 @@ impl<C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + BuildFro
                 }
                 MzMLParserState::BinaryDataArray => {
                     let mut array = mem::take(&mut self.current_array);
+                    // Numpress decodes to doubles, whatever type is declared. ProteoWizard left the
+                    // type out until 2015, and then declared linear arrays as 32-bit floats.
+                    match array.compression {
+                        BinaryCompressionType::NumpressLinear
+                        | BinaryCompressionType::NumpressLinearZlib
+                        | BinaryCompressionType::NumpressLinearZstd => {
+                            array.dtype = BinaryDataArrayType::Float64;
+                        }
+                        BinaryCompressionType::NumpressSLOF
+                        | BinaryCompressionType::NumpressSLOFZlib
+                        | BinaryCompressionType::NumpressSLOFZstd
+                        | BinaryCompressionType::NumpressPIC
+                        | BinaryCompressionType::NumpressPICZlib
+                        | BinaryCompressionType::NumpressPICZstd
+                            if array.dtype == BinaryDataArrayType::Unknown =>
+                        {
+                            array.dtype = BinaryDataArrayType::Float64;
+                        }
+                        _ => {}
+                    }
                     if self.detail_level == DetailLevel::Full {
                         array.decode_and_store().map_err(|e| {
                             let new_err =
@@ -3380,6 +3400,48 @@ mod test {
             assert_eq!(reader.instrument_configurations().len(), 2);
             assert_eq!(reader.by_ref().count(), 48);
         }
+    }
+
+    #[cfg(feature = "numpress")]
+    #[test]
+    fn test_numpress_declared_type() -> io::Result<()> {
+        let float32 = r#"<cvParam cvRef="MS" accession="MS:1000521" name="32-bit float"/>"#;
+        let mut reader = MzMLReader::open_path("test/data/small.mzML")?;
+        let spectrum = reader.next().unwrap();
+        for (compression, declared) in [
+            (BinaryCompressionType::NumpressLinear, float32),
+            (BinaryCompressionType::NumpressLinear, ""),
+            (BinaryCompressionType::NumpressLinearZlib, float32),
+            (BinaryCompressionType::NumpressSLOF, ""),
+            (BinaryCompressionType::NumpressPIC, ""),
+        ] {
+            let mut bytes = Vec::new();
+            let mut writer = crate::MzMLWriter::new_with_index(&mut bytes, false);
+            writer.set_compression_method(
+                ArrayType::MZArray,
+                BinaryDataArrayType::Float64,
+                compression,
+            );
+            writer.copy_metadata_from(&reader);
+            writer.set_spectrum_count(1);
+            writer.write(&spectrum).unwrap();
+            writer.close()?;
+            drop(writer);
+
+            // The m/z array comes first, and is declared as 64-bit floats
+            let text = String::from_utf8(bytes).unwrap();
+            let start = text.find(r#"<cvParam accession="MS:1000523""#).unwrap();
+            let end = start + text[start..].find("/>").unwrap() + 2;
+            let input = format!("{}{declared}{}", &text[..start], &text[end..]);
+
+            let expected = MzMLReader::new(io::Cursor::new(&text)).next().unwrap();
+            let actual = MzMLReader::new(io::Cursor::new(&input)).next().unwrap();
+            let expected = expected.raw_arrays().unwrap().mzs()?;
+            let actual = actual.raw_arrays().unwrap().mzs()?;
+            assert_eq!(expected.len(), 19913);
+            assert_eq!(actual, expected, "{compression:?}");
+        }
+        Ok(())
     }
 
     #[test]
