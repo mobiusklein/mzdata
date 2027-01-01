@@ -361,7 +361,11 @@ pub trait CVParamParse: XMLParseBase {
                                 reader_position, e
                             )
                         });
-                        unit = Unit::from_name(&v);
+                        // Files may use an older name, so only the accession is known
+                        match Unit::from_name(&v) {
+                            Unit::Unknown => {}
+                            known => unit = known,
+                        }
                     }
                     b"unitAccession" => {
                         let v = attr
@@ -372,7 +376,10 @@ pub trait CVParamParse: XMLParseBase {
                                     reader_position, e
                                 )
                             });
-                        unit = Unit::from_accession(&v);
+                        match Unit::from_accession(&v) {
+                            Unit::Unknown => {}
+                            known => unit = known,
+                        }
                     }
                     b"unitCvRef" => {}
                     _ => {}
