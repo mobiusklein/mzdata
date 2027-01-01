@@ -8,7 +8,7 @@ use std::{
 
 use log::{trace, warn};
 use mzdata_meta::FileMetadataConfig;
-use mzdata_spectrum::HasIonMobility;
+use mzdata_spectrum::{HasIonMobility, IsolationWindowBuilder};
 use quick_xml::{
     events::{BytesEnd, BytesStart, BytesText, Event},
     Error as XMLError, Reader,
@@ -360,6 +360,10 @@ impl<'a, C: CentroidLike + BuildFromArrayMap, D: DeconvolutedCentroidLike + Buil
 
     fn new_product(&mut self) -> &mut crate::spectrum::Product {
         self.inner.new_product()
+    }
+
+    fn isolation_window_builder(&mut self) -> &mut IsolationWindowBuilder {
+        self.inner.isolation_window_builder()
     }
 }
 

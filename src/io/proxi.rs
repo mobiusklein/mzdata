@@ -919,6 +919,8 @@ impl From<&PROXISpectrum> for SpectrumDescription {
         let mut has_precursor = false;
         let mut precursor = Precursor::default();
 
+        let mut isolation_window_builder = IsolationWindowBuilder::default();
+
         for param in &value.attributes {
             if matches!(
                 param.accession.controlled_vocabulary(),
@@ -993,7 +995,7 @@ impl From<&PROXISpectrum> for SpectrumDescription {
                 "isolation window target m/z" => {
                     has_precursor = true;
                     let window =
-                        IsolationWindowBuilder(precursor.isolation_window_mut()).unit(Unit::MZ);
+                        isolation_window_builder.unit(Unit::MZ);
                     window.target(
                         param
                             .to_f32()
@@ -1006,7 +1008,7 @@ impl From<&PROXISpectrum> for SpectrumDescription {
                         .to_f32()
                         .expect("Failed to parse isolation window limit");
                     let window =
-                        IsolationWindowBuilder(precursor.isolation_window_mut()).unit(Unit::MZ);
+                        isolation_window_builder.unit(Unit::MZ);
                     window.lower_offset(lower_bound);
                 }
                 "isolation window upper offset" => {
@@ -1015,13 +1017,13 @@ impl From<&PROXISpectrum> for SpectrumDescription {
                         .to_f32()
                         .expect("Failed to parse isolation window limit");
                     let window =
-                        IsolationWindowBuilder(precursor.isolation_window_mut()).unit(Unit::MZ);
+                        isolation_window_builder.unit(Unit::MZ);
                     window.upper_offset(upper_bound);
                 }
                 "isolation window lower limit" => {
                     has_precursor = true;
                     let window =
-                        IsolationWindowBuilder(precursor.isolation_window_mut()).unit(Unit::MZ);
+                        isolation_window_builder.unit(Unit::MZ);
                     let lower_bound = param
                         .to_f32()
                         .expect("Failed to parse isolation window limit");
@@ -1033,7 +1035,7 @@ impl From<&PROXISpectrum> for SpectrumDescription {
                         .to_f32()
                         .expect("Failed to parse isolation window limit");
                     let window =
-                        IsolationWindowBuilder(precursor.isolation_window_mut()).unit(Unit::MZ);
+                        isolation_window_builder.unit(Unit::MZ);
                     window.upper_limit(upper_bound);
                 }
                 _ => {
@@ -1050,6 +1052,7 @@ impl From<&PROXISpectrum> for SpectrumDescription {
         }
 
         if has_precursor {
+            precursor.isolation_window = isolation_window_builder.build();
             this.precursor = vec![precursor];
         }
         this
