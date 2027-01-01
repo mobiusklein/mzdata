@@ -397,6 +397,77 @@ mod test {
         }
     }
 
+    /// A spectrum for each header line, each followed by an ordinary one
+    fn with_headers(headers: &[&str]) -> String {
+        headers
+            .iter()
+            .map(|h| format!("BEGIN IONS\nTITLE={h}\nPEPMASS=400 10\n{h}\n100 10\nEND IONS\nBEGIN IONS\nTITLE=next\nPEPMASS=500\n200 20\nEND IONS\n"))
+            .collect()
+    }
+
+    const CHARGES: [(&str, Option<i32>); 7] = [
+        ("CHARGE=2", Some(2)),
+        ("CHARGE=-2", Some(-2)),
+        ("CHARGE=2+", Some(2)),
+        ("CHARGE=2-", Some(-2)),
+        ("CHARGE=2+ and 3+", None),
+        ("CHARGE=2-, 3- and 4-", None),
+        ("CHARGE=1,2,3", None),
+    ];
+
+    const TIMES: [(&str, f64); 6] = [
+        ("RTINSECONDS=60.5", 60.5),
+        ("RTINSECONDS=-1.0", -1.0),
+        ("RTINSECONDS=95-97", 95.0),
+        ("RTINSECONDS=1e-3-5", 1e-3),
+        ("RTINSECONDS=95,96", 95.0),
+        ("RTINSECONDS=95-97,99-101.5", 95.0),
+    ];
+
+    #[test]
+    fn test_charge_and_time_headers() {
+        let headers: Vec<_> = CHARGES.iter().map(|c| c.0).chain(TIMES.iter().map(|t| t.0)).collect();
+        let spectra: Vec<_> = MGFReader::new(io::Cursor::new(with_headers(&headers))).collect();
+        assert_eq!(spectra.len(), headers.len() * 2);
+        let text = |scan: &crate::spectrum::MultiLayerSpectrum, name| {
+            scan.description().get_param_by_name(name).map(|p| p.value.to_string())
+        };
+
+        let (charged, timed) = spectra.split_at(CHARGES.len() * 2);
+        for (pair, (header, charge)) in charged.chunks(2).zip(CHARGES) {
+            let ion = pair[0].precursor().unwrap().ion().unwrap();
+            assert_eq!(ion.charge, charge, "{header}");
+            let kept = charge.is_none().then(|| header["CHARGE=".len()..].to_string());
+            assert_eq!(text(&pair[0], "charge"), kept, "{header}");
+            assert_eq!(pair[1].precursor().unwrap().ion().unwrap().charge, None);
+        }
+        for (pair, (header, seconds)) in timed.chunks(2).zip(TIMES) {
+            assert!((pair[0].start_time() * 60.0 - seconds).abs() < 1e-9, "{header}");
+            let value = &header["RTINSECONDS=".len()..];
+            let kept = value.parse::<f64>().is_err().then(|| value.to_string());
+            assert_eq!(text(&pair[0], "retention time range"), kept, "{header}");
+        }
+
+        for bad in [
+            "CHARGE=x", "CHARGE=-2-", "CHARGE=2+ and x", "RTINSECONDS=soon", "RTINSECONDS=95-", "RTINSECONDS=95,x",
+        ] {
+            let mut reader = MGFReader::new(io::Cursor::new(with_headers(&[bad])));
+            let err = reader.read_into(&mut Default::default()).unwrap_err();
+            assert!(matches!(err, MGFError::MalformedHeaderLine(_)), "{bad}: {err}");
+        }
+    }
+
+    const SIGNED_PEAKS_MGF: &[u8] = b"BEGIN IONS\nTITLE=signed\nPEPMASS=400\n100 10 1+\n200 20 2-\n300 30 3\nEND IONS\nBEGIN IONS\nTITLE=unsigned\nPEPMASS=400\n100 10 1\n200 20 -2\n300 30 3\nEND IONS\n";
+
+    #[test]
+    fn test_signed_fragment_charges() {
+        let spectra: Vec<_> = MGFReader::new(io::Cursor::new(SIGNED_PEAKS_MGF)).collect();
+        assert_eq!(spectra.len(), 2);
+        let peaks = spectra[0].deconvoluted_peaks.as_ref().unwrap();
+        assert_eq!(peaks.len(), 3);
+        assert_eq!(Some(peaks), spectra[1].deconvoluted_peaks.as_ref());
+    }
+
     #[test]
     fn test_read_charged_complex() -> io::Result<()> {
         let fh = io::BufReader::new(fs::File::open("./test/data/processed_batch.mgf.gz")?);
@@ -463,6 +534,21 @@ mod test {
         use tokio::fs;
 
 
+
+        #[tokio::test]
+        async fn test_charges_and_times_match_sync_reader() {
+            let headers: Vec<_> = CHARGES.iter().map(|c| c.0).chain(TIMES.iter().map(|t| t.0)).collect();
+            let mut mgf = with_headers(&headers).into_bytes();
+            mgf.extend_from_slice(SIGNED_PEAKS_MGF);
+            let mut reader = AsyncMGFReader::new(io::Cursor::new(&mgf)).await;
+            for expected in MGFReader::new(io::Cursor::new(&mgf)) {
+                let actual = reader.read_next().await.unwrap();
+                assert_eq!(actual.description, expected.description);
+                assert_eq!(actual.peaks, expected.peaks);
+                assert_eq!(actual.deconvoluted_peaks, expected.deconvoluted_peaks);
+            }
+            assert!(reader.read_next().await.is_none());
+        }
 
         #[tokio::test]
         async fn test_repositioning() {

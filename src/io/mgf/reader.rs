@@ -414,6 +414,59 @@ pub struct MGFReaderType<
     indexing: Box<dyn MGFIndexing>,
 }
 
+/// Parse a charge written as `2`, `-2`, `2+` or `2-`.
+fn parse_charge(value: &str) -> Result<i32, String> {
+    let (sign, value, tail_sign) = if let Some(stripped) = value.strip_suffix('+') {
+        (1, stripped, true)
+    } else if let Some(stripped) = value.strip_suffix('-') {
+        (-1, stripped, true)
+    } else {
+        (1, value, false)
+    };
+
+    if tail_sign && (value.starts_with('-') || value.starts_with('+')) {
+        return Err(format!("Could not parse charge value {value}"));
+    }
+
+    value
+        .parse::<i32>()
+        .map(|z| sign * z)
+        .map_err(|e| format!("Could not parse charge value {value} : {e}"))
+}
+
+/// Test for alternative charges, which Mascot writes as `2+ and 3+`.
+fn is_charge_list(value: &str) -> bool {
+    let parts = value
+        .split(|c: char| c == ',' || c.is_ascii_whitespace())
+        .filter(|part| !part.is_empty() && *part != "and");
+    let mut n = 0;
+    for part in parts {
+        if parse_charge(part).is_err() {
+            return false;
+        }
+        n += 1;
+    }
+    n > 1
+}
+
+/// Parse the first time of a list of times and time ranges, such as `95-97`.
+/// Returns `None` if any part of the list is not a time or a range.
+fn parse_first_time(value: &str) -> Option<f64> {
+    let parse_item = |item: &str| {
+        let item = item.trim();
+        item.parse::<f64>().ok().or_else(|| {
+            // A `-` may also be the sign of a number or of its exponent
+            item.match_indices('-').find_map(|(i, _)| {
+                let start = item[..i].trim().parse::<f64>().ok()?;
+                item[i + 1..].trim().parse::<f64>().ok()?;
+                Some(start)
+            })
+        })
+    };
+    let times: Option<Vec<f64>> = value.split(',').map(parse_item).collect();
+    times?.first().copied()
+}
+
 pub(crate) trait MGFLineParsing<
     C: CentroidLike + From<CentroidPeak>,
     D: DeconvolutedCentroidLike + From<DeconvolutedPeak>,
@@ -472,7 +525,7 @@ pub(crate) trait MGFLineParsing<
                 builder.intensity_array.push(intensity);
 
                 if nparts == 3 {
-                    let Ok(charge) = charge_token_opt.unwrap().parse::<i32>() else {
+                    let Ok(charge) = parse_charge(charge_token_opt.unwrap()) else {
                         self.set_error(MGFError::MalformedPeakLine);
                         return None;
                     };
@@ -508,7 +561,20 @@ pub(crate) trait MGFLineParsing<
                         .acquisition
                         .first_scan_mut()
                         .expect("Automatically adds scan event");
-                    scan_ev.start_time = value.parse::<f64>().unwrap() / 60.0
+                    if let Ok(time) = value.parse::<f64>() {
+                        scan_ev.start_time = time / 60.0
+                    } else if let Some(time) = parse_first_time(value) {
+                        scan_ev.start_time = time / 60.0;
+                        // A scan holds one time, so keep the whole range as text
+                        builder
+                            .description
+                            .add_param(Param::new_key_value("retention time range", value));
+                    } else {
+                        self.set_error(MGFError::MalformedHeaderLine(format!(
+                            "Could not parse retention time {value}"
+                        )));
+                        return false;
+                    }
                 }
                 "PEPMASS" => {
                     let mut parts = value.split_ascii_whitespace();
@@ -557,6 +623,13 @@ pub(crate) trait MGFLineParsing<
                     // TODO
                 }
                 "CHARGE" => {
+                    if is_charge_list(value) {
+                        // An ion holds one charge, so keep the alternatives as text
+                        builder
+                            .description
+                            .add_param(Param::new_key_value("charge", value));
+                        return true;
+                    }
                     // If PEPMASS has not been read yet, it will use `precursor_charge` when it is.
                     builder.precursor_charge = self.parse_charge(value);
                     if let Some(ion) = builder
@@ -587,30 +660,9 @@ pub(crate) trait MGFLineParsing<
     }
 
     fn parse_charge(&mut self, value: &str) -> Option<i32> {
-        let (sign, value, tail_sign) = if let Some(stripped) = value.strip_suffix('+') {
-            (1, stripped, true)
-        } else if let Some(stripped) = value.strip_suffix('-') {
-            (-1, stripped, true)
-        } else {
-            (1, value, false)
-        };
-
-        if tail_sign && (value.starts_with('-') || value.starts_with('+')) {
-            self.set_error(MGFError::MalformedHeaderLine(format!(
-                "Could not parse charge value {value}"
-            )));
-            return None;
-        }
-
-        match value.parse::<i32>() {
-            Ok(z) => Some(sign * z),
-            Err(e) => {
-                self.set_error(MGFError::MalformedHeaderLine(format!(
-                    "Could not parse charge value {value} : {e}"
-                )));
-                None
-            }
-        }
+        parse_charge(value)
+            .map_err(|e| self.set_error(MGFError::MalformedHeaderLine(e)))
+            .ok()
     }
 
     fn handle_peak(&mut self, line: &str, builder: &mut SpectrumBuilder<C, D>) -> bool {
