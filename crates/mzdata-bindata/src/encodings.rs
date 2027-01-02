@@ -1782,7 +1782,8 @@ impl From<ArrayRetrievalError> for io::Error {
 #[cfg(feature = "numpress")]
 impl From<numpress::Error> for ArrayRetrievalError {
     fn from(value: numpress::Error) -> Self {
-        ArrayRetrievalError::DecompressionError(value.to_string())
+        // The `Display` implementation of `numpress::Error` calls itself
+        ArrayRetrievalError::DecompressionError(format!("Numpress error: {:?}", value.kind()))
     }
 }
 

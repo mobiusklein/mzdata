@@ -414,6 +414,12 @@ impl<'transient, 'lifespan: 'transient> DataArray {
             #[cfg(feature = "numpress")]
             BinaryCompressionType::NumpressSLOF => {
                 let compressed = match self.dtype {
+                    // An empty buffer may not be aligned for the casts below
+                    BinaryDataArrayType::Float32 | BinaryDataArrayType::Float64
+                        if bytestring.is_empty() =>
+                    {
+                        Self::compress_numpress_slof::<f64>(&[])?
+                    }
                     BinaryDataArrayType::Float32 => {
                         Self::compress_numpress_slof(bytemuck::cast_slice::<u8, f32>(&bytestring))?
                     },
@@ -627,7 +633,7 @@ impl<'transient, 'lifespan: 'transient> DataArray {
             }
             BinaryCompressionType::Zlib => {
                 let mut bytestring = base64_decode!();
-                bytestring = Self::decompress_zlib(&bytestring);
+                bytestring = Self::decompress_zlib(&bytestring)?;
                 Ok(Cow::Owned(bytestring))
             }
             #[cfg(feature = "zstd")]
@@ -696,7 +702,7 @@ impl<'transient, 'lifespan: 'transient> DataArray {
             #[cfg(feature = "numpress")]
             BinaryCompressionType::NumpressPICZlib => {
                 let bytestring = base64_decode!();
-                let bytestring = Self::decompress_zlib(&bytestring);
+                let bytestring = Self::decompress_zlib(&bytestring)?;
                 Self::decompress_numpress_pic(&bytestring, self.dtype)
             }
 
@@ -712,7 +718,7 @@ impl<'transient, 'lifespan: 'transient> DataArray {
             BinaryCompressionType::NumpressLinearZlib => match self.dtype {
                 BinaryDataArrayType::Float64 => {
                     let bytestring = base64_decode!();
-                    let bytestring = Self::decompress_zlib(&bytestring);
+                    let bytestring = Self::decompress_zlib(&bytestring)?;
                     let decoded = Self::decompress_numpress_linear(&bytestring)?;
                     let view = vec_as_bytes(decoded);
                     Ok(Cow::Owned(view))
@@ -727,7 +733,7 @@ impl<'transient, 'lifespan: 'transient> DataArray {
             #[cfg(feature = "numpress")]
             BinaryCompressionType::NumpressSLOFZlib => {
                 let bytestring = base64_decode!();
-                let bytestring = Self::decompress_zlib(&bytestring);
+                let bytestring = Self::decompress_zlib(&bytestring)?;
                 Self::decompress_numpress_slof(&bytestring, self.dtype)
             }
 
@@ -973,19 +979,12 @@ impl DataArray {
     }
 
     /// Decompress the provided bytes using `zlib`.
-    ///
-    /// # Panics
-    /// If the data are not `zlib` compressed.
-    pub(crate) fn decompress_zlib(bytestring: &[u8]) -> Bytes {
-        let result = Bytes::new();
-        let mut decompressor = ZlibDecoder::new(result);
+    pub(crate) fn decompress_zlib(bytestring: &[u8]) -> Result<Bytes, ArrayRetrievalError> {
+        let mut decompressor = ZlibDecoder::new(Bytes::new());
         decompressor
             .write_all(bytestring)
-            .unwrap_or_else(|e| panic!("Decompression error: {}", e));
-        let buf = decompressor
-            .finish()
-            .unwrap_or_else(|e| panic!("Decompression error: {}", e));
-        buf
+            .and_then(|_| decompressor.finish())
+            .map_err(|e| ArrayRetrievalError::DecompressionError(e.to_string()))
     }
 
     #[cfg(feature = "numpress")]
@@ -1020,9 +1019,13 @@ impl DataArray {
         if data.is_empty() {
             return Ok(Vec::new())
         }
+        if data.len() < 8 {
+            // `numpress_decompress` assumes that the 8 byte scaling factor is there
+            return Err(numpress::Error::from(numpress::ErrorKind::CorruptInputData).into());
+        }
         match numpress::numpress_decompress(data) {
             Ok(data) => Ok(data),
-            Err(e) => Err(ArrayRetrievalError::DecompressionError(e.to_string())),
+            Err(e) => Err(e.into()),
         }
     }
 
@@ -1030,10 +1033,17 @@ impl DataArray {
     pub(crate) fn decompress_numpress_slof(data: &[u8], dtype: BinaryDataArrayType) -> Result<Cow<'static, [u8]>, ArrayRetrievalError> {
         use log::trace;
 
+        if data.is_empty() {
+            return Ok(Cow::Owned(Vec::new()));
+        }
+        if data.len() % 2 != 0 {
+            // `decode_slof` assumes that each value has its 2 bytes
+            return Err(numpress::Error::from(numpress::ErrorKind::CorruptInputData).into());
+        }
         let mut buf = Vec::new();
         let decoded = match numpress::decode_slof(data, &mut buf) {
             Ok(_) => buf,
-            Err(e) => return Err(ArrayRetrievalError::DecompressionError(e.to_string())),
+            Err(e) => return Err(e.into()),
         };
         trace!("Numpress SLOF decoded to {} points", decoded.len());
         match dtype {
@@ -1113,7 +1123,7 @@ impl DataArray {
         let mut decoded = Vec::new();
         if !data.is_empty() {
             if let Err(e) = numpress::decode_pic(data, &mut decoded) {
-                return Err(ArrayRetrievalError::DecompressionError(e.to_string()));
+                return Err(e.into());
             }
         }
         log::trace!("Numpress PIC decoded to {} points", decoded.len());
@@ -1156,7 +1166,8 @@ impl DataArray {
             .map(|v| v.parse())
             .unwrap_or(Ok(zstd::DEFAULT_COMPRESSION_LEVEL))
             .unwrap_or(zstd::DEFAULT_COMPRESSION_LEVEL);
-        if !shuffle {
+        // An empty buffer has nothing to shuffle, and may not be aligned for the casts below
+        if !shuffle || bytestring.is_empty() {
             return zstd::bulk::compress(bytestring, level).unwrap();
         }
         match dtype {
@@ -1192,6 +1203,9 @@ impl DataArray {
 
         use super::delta_encoding;
 
+        if bytestring.is_empty() {
+            return Self::compress_zstd(bytestring, dtype, shuffle);
+        }
         match dtype {
             BinaryDataArrayType::Unknown | BinaryDataArrayType::ASCII => {
                 Self::compress_zstd(bytestring, dtype, shuffle)
@@ -1270,7 +1284,7 @@ impl DataArray {
         let mut decoder = zstd::Decoder::new(std::io::Cursor::new(data)).unwrap();
         let mut buf = Vec::new();
         decoder.read_to_end(&mut buf).unwrap();
-        if !shuffle {
+        if !shuffle || buf.is_empty() {
             return buf;
         }
         match dtype {
@@ -1291,6 +1305,9 @@ impl DataArray {
         use super::delta_decoding;
 
         let mut delta = Self::decompress_zstd(data, dtype, shuffle);
+        if delta.is_empty() {
+            return delta;
+        }
         match dtype {
             BinaryDataArrayType::Unknown | BinaryDataArrayType::ASCII => delta,
             BinaryDataArrayType::Float64 => {
@@ -1741,6 +1758,68 @@ mod test {
         let view = da.to_f64()?;
         assert_eq!(view.len(), 19800);
         Ok(())
+    }
+
+    fn encoded(compression: BinaryCompressionType, payload: &[u8]) -> DataArray {
+        let mut da =
+            DataArray::from_name_and_type(&ArrayType::MZArray, BinaryDataArrayType::Float64);
+        let data = base64_simd::STANDARD.encode_type::<Bytes>(payload);
+        da.set_data(data, compression).unwrap();
+        da
+    }
+
+    #[test]
+    fn test_decode_corrupt_zlib() {
+        let mut payload = DataArray::compress_zlib(&to_bytes(&[500.25f64; 64]));
+        let valid = encoded(BinaryCompressionType::Zlib, &payload);
+        assert_eq!(valid.to_f64().unwrap().len(), 64);
+        payload[4] ^= 0xff;
+        let corrupt = encoded(BinaryCompressionType::Zlib, &payload);
+        let err = corrupt.decode().unwrap_err();
+        assert!(matches!(err, ArrayRetrievalError::DecompressionError(_)), "{err}");
+    }
+
+    #[cfg(feature = "numpress")]
+    #[test]
+    fn test_decode_corrupt_numpress() {
+        // The damaged array of OpenMS's `FileFilter_39_input_corrupt.mzML`
+        let pic = base64_simd::STANDARD
+            .decode_type::<Bytes>(b"ZGaMXCFQkQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+            .unwrap();
+        for (compression, payload) in [
+            (BinaryCompressionType::NumpressPIC, &pic[..]),
+            (BinaryCompressionType::NumpressLinear, &[0xff; 4]),
+            (BinaryCompressionType::NumpressLinear, &[0xff; 9]),
+            (BinaryCompressionType::NumpressSLOF, &[0xff; 4]),
+            (BinaryCompressionType::NumpressSLOF, &[0xff; 9]),
+        ] {
+            let err = encoded(compression, payload).decode().unwrap_err();
+            assert!(err.to_string().contains("CorruptInputData"), "{compression:?}: {err}");
+        }
+    }
+
+    #[test]
+    fn test_store_empty() {
+        for compression in [
+            #[cfg(feature = "numpress")]
+            BinaryCompressionType::NumpressSLOF,
+            #[cfg(feature = "numpress")]
+            BinaryCompressionType::NumpressSLOFZlib,
+            #[cfg(all(feature = "numpress", feature = "zstd"))]
+            BinaryCompressionType::NumpressSLOFZstd,
+            #[cfg(feature = "zstd")]
+            BinaryCompressionType::ShuffleZstd,
+            #[cfg(feature = "zstd")]
+            BinaryCompressionType::DeltaShuffleZstd,
+            BinaryCompressionType::Zlib,
+        ] {
+            for dtype in [BinaryDataArrayType::Float32, BinaryDataArrayType::Float64] {
+                let mut da = DataArray::from_name_and_type(&ArrayType::IntensityArray, dtype);
+                da.store_compressed(compression).unwrap();
+                assert!(da.raw_len() > 0);
+                assert_eq!(da.decode().unwrap().len(), 0, "{compression:?}");
+            }
+        }
     }
 
     #[test]
