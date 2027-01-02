@@ -37,7 +37,7 @@ pub struct Component {
     /// The kind of component this describes
     pub component_type: ComponentType,
     /// The order in the sequence of components that the analytes interact with
-    pub order: u8,
+    pub order: i32,
     /// Descriptive parameters listing the hardware involved and any modifications made to them.
     pub params: ParamList,
 }
@@ -45,7 +45,7 @@ pub struct Component {
 impl FindTerm for Component {}
 
 impl Component {
-    pub fn new(component_type: ComponentType, order: u8, params: ParamList) -> Self {
+    pub fn new(component_type: ComponentType, order: i32, params: ParamList) -> Self {
         Self { component_type, order, params }
     }
 
@@ -156,7 +156,7 @@ impl InstrumentConfiguration {
     /// accordingly.
     pub fn push(&mut self, mut value: Component) {
         let n = self.iter().map(|v| v.order).max().unwrap_or_default() + 1;
-        value.order = n as u8;
+        value.order = n;
         self.components.push(value)
     }
 
