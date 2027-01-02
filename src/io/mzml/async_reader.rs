@@ -1224,6 +1224,7 @@ mod test {
         Ok(())
     }
 
+    #[cfg(feature = "async")]
     #[tokio::test]
     async fn test_get_chromatogram() -> io::Result<()> {
         let mut reference = crate::MzMLReader::open_path("test/data/small.mzML")?;
@@ -1246,6 +1247,7 @@ mod test {
         Ok(())
     }
 
+    #[cfg(feature = "async")]
     #[tokio::test]
     async fn test_param_group_in_spectra() {
         let polarity = r#"<cvParam cvRef="MS" accession="MS:1000130" name="positive scan" value=""/>"#;
@@ -1271,6 +1273,7 @@ mod test {
         }
     }
 
+    #[cfg(feature = "async")]
     #[tokio::test]
     async fn test_end_of_spectra() -> io::Result<()> {
         let mut reader = MzMLReader::open_path("test/data/small.mzML").await?;
