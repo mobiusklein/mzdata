@@ -1605,7 +1605,7 @@ where
                     .with_unit_t(&Unit::MZ),
             )?;
         }
-        if !iw.lower_bound.is_zero() {
+        if !iw.lower_bound.is_zero() && iw.lower_bound != iw.target {
             self.handle.write_param(
                 &self
                     .ms_cv
@@ -1617,7 +1617,7 @@ where
                     .with_unit_t(&Unit::MZ),
             )?;
         }
-        if !iw.upper_bound.is_zero() {
+        if !iw.upper_bound.is_zero() && iw.upper_bound != iw.target {
             self.handle.write_param(
                 &self
                     .ms_cv
