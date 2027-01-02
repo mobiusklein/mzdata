@@ -3,23 +3,25 @@ use std::{collections::HashMap, io, marker::PhantomData, path::PathBuf};
 use log::{debug, warn};
 
 use mzdata_io_traits::{
-    DetailLevel, Generic3DIonMobilityFrameSource, MZFileReader, OffsetIndex,
-    traits::{ArrayTypeDiscovery, ChromatogramSource, },
-    utils::checksum_file, ReinterpretPeakTypesError,
-    SpectrumSource, RandomAccessSpectrumIterator, SpectrumAccessError,
-    IntoIonMobilityFrameSource, IntoIonMobilityFrameSourceError,
+    DetailLevel, Generic3DIonMobilityFrameSource, IntoIonMobilityFrameSource,
+    IntoIonMobilityFrameSourceError, MZFileReader, OffsetIndex, RandomAccessSpectrumIterator,
+    ReinterpretPeakTypesError, SpectrumAccessError, SpectrumSource,
+    traits::{ArrayTypeDiscovery, ChromatogramSource},
+    utils::checksum_file,
 };
 
 use mzdata_meta::{
     Component, ComponentType, DataProcessing, DetectorTypeTerm, DissociationMethodTerm,
-    FileDescription, InstrumentConfiguration, IonizationTypeTerm, MassAnalyzerTerm,
-    MassSpectrometryRun, Sample, Software, SourceFile, MSDataFileMetadata,
+    FileDescription, InstrumentConfiguration, IonizationTypeTerm, MSDataFileMetadata,
+    MassAnalyzerTerm, MassSpectrometryRun, Sample, Software, SourceFile,
 };
 
 use mzdata_bindata::{ArrayType, BinaryArrayMap, BinaryDataArrayType, DataArray, to_bytes};
 
 use mzdata_spectrum::{
-    CentroidPeakAdapting, Chromatogram, ChromatogramDescription, ChromatogramType, DeconvolutedPeakAdapting, HasIonMobility, IsolationWindowState, MultiLayerSpectrum, Precursor, ScanEvent, ScanPolarity, ScanWindow, SelectedIon, SignalContinuity
+    CentroidPeakAdapting, Chromatogram, ChromatogramDescription, ChromatogramType,
+    DeconvolutedPeakAdapting, HasIonMobility, IsolationWindowState, MultiLayerSpectrum, Precursor,
+    ScanEvent, ScanPolarity, ScanWindow, SelectedIon, SignalContinuity,
 };
 
 use mzdata_param::{ControlledVocabulary, Param, Unit, Value};
@@ -103,9 +105,9 @@ pub(crate) mod sealed {
     use std::path::Path;
 
     use super::*;
-    use mzdata_meta::DissociationEnergyTerm;
-    use mzdata_spectrum::Activation;
+    use mzdata_meta::{DissociationEnergy, DissociationEnergyTerm};
     use mzdata_param::{ParamDescribed, curie};
+    use mzdata_spectrum::Activation;
     use mzdata_spectrum::{PrecursorSelection, SpectrumLike};
     use thermorawfilereader::{
         ExtendedSpectrumData, FileDescription as ThermoFileDescription, IonizationMode,
@@ -899,21 +901,19 @@ pub(crate) mod sealed {
                             .build(),
                     )
                 } else {
-                    let mut p = DissociationEnergyTerm::CollisionEnergy.to_param_value(mzdata_param::ValueRef::Float(vact.collision_energy()));
+                    let mut p = DissociationEnergyTerm::CollisionEnergy
+                        .to_param_value(mzdata_param::ValueRef::Float(vact.collision_energy()));
                     p.unit = Unit::Electronvolt; // This should be Percent, but for compatibility, use eV
                     builder.param(p)
                 } {
                     log::error!("Failed to build a dissociation energy: {e}")
                 }
                 match vact.dissociation_method() {
-                    DissociationMethod::CID => {
-                        builder.method(
-                            if vact.supplemental() {
-                                DissociationMethodTerm::SupplementalCollisionInducedDissociation
-                            } else {
-                                DissociationMethodTerm::CollisionInducedDissociation
-                            })
-                    }
+                    DissociationMethod::CID => builder.method(if vact.supplemental() {
+                        DissociationMethodTerm::SupplementalCollisionInducedDissociation
+                    } else {
+                        DissociationMethodTerm::CollisionInducedDissociation
+                    }),
                     DissociationMethod::HCD => {
                         builder.method(if vact.supplemental() {
                             DissociationMethodTerm::SupplementalBeamTypeCollisionInducedDissociation
@@ -933,10 +933,13 @@ pub(crate) mod sealed {
                     }
                     DissociationMethod::ETCID => {
                         builder.method(DissociationMethodTerm::ElectronTransferDissociation);
-                        builder.method(DissociationMethodTerm::SupplementalCollisionInducedDissociation);
+                        builder.method(
+                            DissociationMethodTerm::SupplementalCollisionInducedDissociation,
+                        );
                     }
                     DissociationMethod::NETD => {
-                        builder.method(DissociationMethodTerm::NegativeElectronTransferDissociation);
+                        builder
+                            .method(DissociationMethodTerm::NegativeElectronTransferDissociation);
                     }
                     DissociationMethod::MPD => {
                         todo!("Need to define MPD")
@@ -946,7 +949,9 @@ pub(crate) mod sealed {
                     }
                     DissociationMethod::ECCID => {
                         builder.method(DissociationMethodTerm::ElectronCaptureDissociation);
-                        builder.method(DissociationMethodTerm::SupplementalCollisionInducedDissociation,);
+                        builder.method(
+                            DissociationMethodTerm::SupplementalCollisionInducedDissociation,
+                        );
                     }
                     DissociationMethod::ECHCD => {
                         builder.method(DissociationMethodTerm::ElectronCaptureDissociation);
@@ -960,8 +965,10 @@ pub(crate) mod sealed {
             }
 
             match builder.build() {
-                Ok(v) => { precursor.activation = v; }
-                Err(e) => log::error!("Failed to build precursor activation: {e}")
+                Ok(v) => {
+                    precursor.activation = v;
+                }
+                Err(e) => log::error!("Failed to build precursor activation: {e}"),
             }
             let iso_window = &mut precursor.isolation_window;
             if let Some(vwin) = vprec.isolation_window() {
@@ -1168,6 +1175,19 @@ pub(crate) mod sealed {
             peaks.into()
         }
 
+        pub(crate) fn patch_stepped_energy(&self, trailer_value: &str, spectrum: &mut MultiLayerSpectrum<C, D>, unit: Unit) -> bool {
+            let steps: Result<Vec<_>, _> = trailer_value.split(",").map(|v| v.trim().parse::<f32>()).collect();
+            if let Ok(steps) = steps {
+                let energy = DissociationEnergy::Stepped { steps: steps.try_into().unwrap(), unit };
+                if let Some(prec) = spectrum.precursor_mut() {
+                    log::trace!("Updating dissociation energy to stepped: {:?}", energy);
+                    prec.activation_mut().set_energy(energy);
+                    return true;
+                }
+            }
+            return false;
+        }
+
         pub(crate) fn get_spectrum(&mut self, index: usize) -> Option<MultiLayerSpectrum<C, D>> {
             self.handle.set_signal_loading(false);
             let raw = self.handle.get(index)?;
@@ -1265,7 +1285,11 @@ pub(crate) mod sealed {
                         trailer!(kv);
                     }
                     "HCD Energy" if ms_level > 1 && value_parsed != Ok(0.0) => {
-                        trailer!(kv);
+                        if value_trimmed.contains(",") {
+                            self.patch_stepped_energy(kv.value, &mut spec, Unit::Electronvolt);
+                        } else {
+                            trailer!(kv);
+                        }
                     }
                     _ => {}
                 }
@@ -1631,8 +1655,7 @@ impl<C: CentroidPeakAdapting, D: DeconvolutedPeakAdapting> IntoIonMobilityFrameS
         DF: FeatureLike<mzpeaks::Mass, mzpeaks::IonMobility> + KnownCharge,
     >(
         mut self,
-    ) -> Result<Self::IonMobilityFrameSource<CF, DF>, IntoIonMobilityFrameSourceError>
-    {
+    ) -> Result<Self::IonMobilityFrameSource<CF, DF>, IntoIonMobilityFrameSourceError> {
         if let Some(state) = self.has_ion_mobility() {
             if matches!(state, HasIonMobility::Dimension) {
                 Ok(Self::IonMobilityFrameSource::new(self))

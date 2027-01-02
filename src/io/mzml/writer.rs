@@ -278,8 +278,18 @@ impl<W: io::Write> InnerXMLWriter<W> {
 
         attrib!("name", param.name(), elt);
         let param_val = param.value();
-        if !param_val.is_empty() && !param_val.is_buffer() {
-            attrib!("value", param_val, elt);
+        if !param_val.is_empty() {
+            // Buffers have no representation here
+            if param_val.is_buffer() {}
+            // Write lists as comma separated lists
+            else if param_val.is_list() {
+                let slc = param_val.as_slice();
+                let slc: Vec<_> = slc.iter().map(|v| v.to_str()).collect();
+                let buf = slc.join(",");
+                attrib!("value", buf, elt);
+            } else {
+                attrib!("value", param_val, elt);
+            }
         }
         match param.unit() {
             Unit::Unknown => {}
